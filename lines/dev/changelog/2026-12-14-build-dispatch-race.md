@@ -1,0 +1,1 @@
+2026-12-14 · owner (Dinesh says 'no work' often) · one free PR slot dispatched all five build lanes, 4 woke to 'WIP full' (39 of ~74 builder runs in 24 h, 6 stale double claims) · has-work.sh counts builds dispatched in the last 8 minutes as taken slots · wip-full and stale lines per day in runs.jsonl · result after 5 runs: none yet

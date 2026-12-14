@@ -1,25 +1,31 @@
 # The project's station table: the single source for the Nhịp schedule (factory/bin/tick.sh) and for the older "stations" mode (setup-bots.sh). See #118.
 # Columns are separated by TAB; an empty cell is "-".
 # key: the lease name and the state file name ($STATE/nhip/<key>.*). chain: <label>:<model>, in order of preference when a model is limited
-#   (labels fable/codex are checked for limits; the agent is codex for the codex label, claude otherwise; the last model always runs).
+#   (the agent is codex for the codex label, claude otherwise; codex and fable have their own limits, every claude label stops at the
+#   account's 5-hour/weekly limit; when every model is out, the slot is skipped).
 # grace (minutes): 10 for intraday schedules (a missed slot is dropped), 720 for daily/weekly ones (run once when the machine wakes).
 # precheck: a command in factory/bin; exit 0 means there is work.
-# Pipeline rhythm (8–23h, two slots an hour per station, staggered so work flows in order): build :00/:30 and :15/:45 → review :10/:40 → QA :20/:50 → ship :25/:55.
+# chain script:- (token diet, 2026-12-14): no model; the task column is a factory/bin script the tick starts in the background.
+# Model by task (2026-12-14): check splits by PR size (size:small → Sonnet, everything else → Fable); Opus builds run at medium effort.
+# Pipeline rhythm (lean flow, 2026-12-07): build lanes, check and ship every 5 minutes, day and night; at most FACTORY_WIP_PRS PRs in flight. Review, QA, QA batch, release and improve were removed (one check per PR; release per milestone, Task 4).
 # One lane per station: a lease stops a second run while one is running; with no work the precheck skips the slot and no model runs.
 #key	bot	name	chain	effort	cron	grace	precheck	section	task
-build-opus	Dinesh	Build (Opus)	opus:opus	high	0,30 8-23 * * *	10	has-work.sh opus	builder-opus	-
-build-sonnet	Dinesh	Build (Sonnet)	sonnet:sonnet	medium	15,45 8-23 * * *	10	has-work.sh sonnet	builder-sonnet	-
-review	Gilfoyle	Review	fable:claude-fable-5-2,codex:gpt-6.2-astra,opus:opus	high	10,40 8-23 * * *	10	next-pr.sh review	reviewer	-
-qa	Big Head	QA	codex:gpt-6.2-sol,sonnet:sonnet	high	20,50 8-23 * * *	10	next-pr.sh qa	qa	-
-qa-batch	Big Head	QA batch	codex:gpt-6.2-sol,sonnet:sonnet	high	0 10,15,20 * * *	10	has-qa-batch.sh	qa	the QA batch run: follow the PLAYBOOK section "QA batch"
-ship	Laurie	Ship	sonnet:sonnet	low	25,55 8-23 * * *	10	next-pr.sh approved	shipper	only run factory/bin/ship.sh and report
-digest	Laurie	Digest	sonnet:sonnet	low	0 21 * * *	720	-	shipper	only run factory/bin/digest.sh and report
-release	Laurie	Release	sonnet:sonnet	low	30 21 * * *	720	-	shipper	only run factory/bin/release.sh and report
+build-opus	Dinesh	Build (Opus)	opus:opus	medium	*/5 * * * *	10	has-work.sh opus	builder-opus	-
+build-opus-2	Dinesh	Build (Opus, lane 2)	opus:opus	medium	*/5 * * * *	10	has-work.sh opus	builder-opus	-
+build-sonnet	Dinesh	Build (Sonnet)	sonnet:sonnet	medium	*/5 * * * *	10	has-work.sh sonnet	builder-sonnet	-
+build-sonnet-2	Dinesh	Build (Sonnet, lane 2)	sonnet:sonnet	medium	*/5 * * * *	10	has-work.sh sonnet	builder-sonnet	-
+build-sonnet-3	Dinesh	Build (Sonnet, lane 3)	sonnet:sonnet	medium	*/5 * * * *	10	has-work.sh sonnet	builder-sonnet	-
+check	Gilfoyle	Check (large)	fable:claude-fable-5-2,codex:gpt-6.3-astra,opus:opus	high	*/5 * * * *	10	solo.sh check-small next-pr.sh check large	checker	-
+check-small	Gilfoyle	Check (small)	sonnet:sonnet,opus:opus	medium	*/5 * * * *	10	solo.sh check next-pr.sh check small	checker	-
+ship	Laurie	Ship	script:-	-	*/5 * * * *	10	next-pr.sh approved	shipper	ship.sh
+release	Laurie	Release to itch	sonnet:sonnet	low	*/5 * * * *	10	has-release.sh	shipper	the itch release: follow the PLAYBOOK section "Shipper" (Release to itch)
+digest	Laurie	Digest	script:-	-	0 21 * * *	720	-	shipper	digest.sh
 medic	Laurie	Medic	codex:gpt-6.2-sol,sonnet:sonnet	medium	5 8-23 * * *	10	has-medic.sh	medic	-
-security	Gilfoyle	Weekly security	fable:claude-fable-5-2,codex:gpt-6.2-astra,opus:opus	high	0 18 * * 5	720	-	security	-
+security	Gilfoyle	Weekly security	fable:claude-fable-5-2,codex:gpt-6.3-astra,opus:opus	high	0 18 * * 5	720	-	security	-
 compass	Monica	Weekly compass	opus:opus	high	30 8 * * 1	720	-	navigator	the Weekly compass run: follow the PLAYBOOK section "Weekly compass"
 health	Richard	Codebase health	opus:opus	high	0 10 * * 0	720	-	architect	the codebase health check
-improve	Laurie	Improve	opus:opus	medium	0 20 * * *	720	has-improve.sh	improver	-
-improve-week	Laurie	Weekly improve	opus:opus	high	0 17 * * 5	720	-	improver	the weekly review: read the last 7 days of runs.jsonl; clean old worktrees with factory/bin/bot-cleanup.sh
+improve-week	Laurie	Weekly improve	sonnet:sonnet	medium	0 17 * * 5	720	-	improver	the weekly review: read the last 7 days of runs.jsonl; clean old worktrees with factory/bin/bot-cleanup.sh
 liaison	Jared	Marketing update	sonnet:sonnet	medium	0 9,17 * * *	10	has-liaison.sh	jared	-
 liaison-week	Jared	Weekly marketing summary	sonnet:sonnet	medium	0 9 * * 1	720	-	jared	the weekly summary for marketing
+triage	Monica	Triage	sonnet:sonnet	low	20 8-23 * * *	10	has-triage.sh	triage	the triage run: follow the PLAYBOOK section "Triage"
+stuck	Monica	Stuck report	sonnet:sonnet	low	40 8-23 * * *	10	stuck.sh --precheck	stuck	the stuck report: follow the PLAYBOOK section "Stuck report"

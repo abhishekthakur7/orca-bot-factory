@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Opens the PR (or sends an existing PR back to review). Requires a green gate on HEAD.
+# Opens the PR (or sends an existing PR back after rework). Requires a green gate on HEAD.
+# Lean flow: a size:chore task (size set at design) is checked by the gate alone and goes straight to approved;
+# every other PR goes to the one check step.
 # The builder writes a reader summary to $STATE_DIR/summary-<issue>.md before calling it.
 . "$(dirname "$0")/lib.sh"
 issue="${1:?issue number}"
@@ -16,9 +18,15 @@ if [ -z "$pr" ]; then
 	url="$(gh pr create -R "$FACTORY_REPO" --base "$FACTORY_BASE" --head "$branch" --title "$title" --body "$body" --label "builder:$lane")"
 	pr="${url##*/}"
 fi
-size="$(gh issue view "$issue" -R "$FACTORY_REPO" --json labels --jq '[.labels[].name|select(startswith("size:"))][0] // empty')"
-[ -n "$size" ] && label_add "$pr" "$size" || true
-set_stage pr "$pr" review
-set_stage issue "$issue" review
+size="$(size_of issue "$issue")"
+[ -n "$size" ] && label_add "$pr" "size:$size" || true
+# A hotfix design releases as a patch as soon as its PR merges (has-release.sh looks for merged PRs labelled hotfix).
+if gh issue view "$issue" -R "$FACTORY_REPO" --json labels --jq '.labels[].name' | grep -qx hotfix; then label_add "$pr" hotfix; fi
+next=check; [ "$size" != chore ] || next=approved
+# A chore touching a protected path (config.sh FACTORY_PROTECTED_PATHS) or one whose file list cannot be read goes to check,
+# never straight to approved; check's pass then parks it for the owner (verdict.sh).
+if [ "$next" = approved ] && ! protected_files "$pr" >/dev/null; then next=check; fi
+set_stage pr "$pr" "$next"
+set_stage issue "$issue" "$next"
 log_run "builder-$lane" "pr#$pr" opened
 echo "PR=$pr"

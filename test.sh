@@ -9,8 +9,10 @@ for line in "${lines[@]}"; do
 	tmp="$(mktemp -d)"
 	git -C "$tmp" init -q
 	"$here/install.sh" --line "$line" "$tmp" >/dev/null || { echo "FAIL install $line"; fail=1; continue; }
-	for t in "$tmp"/factory/tests/*-test.sh; do
-		if bash "$t" >"$tmp/out" 2>&1; then echo "ok   $line/$(basename "$t")"
+	for t in "$tmp"/factory/tests/*-test.sh "$tmp"/factory/tests/*_test.py; do
+		[ -f "$t" ] || continue
+		case "$t" in *.py) run=(python3 -m unittest "$(basename "$t" .py)") ;; *) run=(bash "$t") ;; esac
+		if (cd "$(dirname "$t")" && "${run[@]}") >"$tmp/out" 2>&1; then echo "ok   $line/$(basename "$t")"
 		else echo "FAIL $line/$(basename "$t")"; tail -5 "$tmp/out" | sed 's/^/     /'; fail=1; fi
 	done
 	rm -rf "$tmp"

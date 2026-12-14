@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run once: creates labels, the GitHub Project (Stage field) and the digest issue; writes factory/project.env.
+# Run once: creates labels, the GitHub Project (Stage field) and the digest issue; writes project.env in the shared state dir (.git/factory, #225).
 # Needs the project scope:  gh auth refresh -s project
 . "$(dirname "$0")/lib.sh"
 label() { gh label create "$1" -R "$FACTORY_REPO" --color "$2" --description "$3" --force >/dev/null; }
@@ -21,10 +21,18 @@ label factory:needs-human 'b60205' 'Needs the owner to decide'
 label factory:feedback 'c2e0c6' 'Feedback for the Improver'
 label factory:polish 'ededed' 'Small items QA collected'
 label factory:digest 'ededed' 'Digest issue'
+label factory:epic 'c5def5' 'Parent of related issues; never built itself'
 label builder:opus '6f42c1' 'Builder Claude Opus (size:M or UI)'
 label builder:sonnet 'a371f7' 'Builder Claude Sonnet (size:S)'
 label size:S 'ededed' 'Small work'
 label size:M 'ededed' 'Medium work'
+label size:chore 'ededed' 'Set at design: gate only (lean flow)'
+label size:small 'ededed' 'Set at design: gate + VM e2e; Sonnet lane'
+label size:large 'ededed' 'Set at design: gate + code read + VM e2e; Opus lane'
+label design:ok '0e8a16' 'The owner approved this design; only these are built'
+label hotfix 'b60205' 'Releases as a patch as soon as it merges'
+label factory:check '5319e7' 'One check per PR (lean flow)'
+label factory:parked 'ededed' 'Two check rounds failed; waits in the daily summary, blocks nothing'
 label ui 'f9d0c4' 'Changes the UI'
 label needs:design 'fbca04' 'Needs the design gate'
 label needs:arch 'fbca04' 'Needs the architecture gate'
@@ -39,7 +47,7 @@ label liaison:triaged 'ededed' 'Jared passed it to the product team'
 label liaison 'ededed' 'Dev ↔ Marketing liaison issue'
 echo "labels ok"
 
-env="$FACTORY_DIR/project.env"
+env="$STATE_DIR/project.env" # where lib.sh reads it: the shared state dir, the same from any worktree (#225)
 if [ -z "${FACTORY_PROJECT_ID:-}" ]; then
 	p="$(gh project create --owner "$FACTORY_OWNER" --title "$FACTORY_PROJECT_TITLE" --format json)"
 	FACTORY_PROJECT_NUMBER="$(echo "$p" | jq -r .number)"; FACTORY_PROJECT_ID="$(echo "$p" | jq -r .id)"

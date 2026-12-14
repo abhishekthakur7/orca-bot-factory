@@ -14,7 +14,7 @@ if [ -z "$pr" ]; then
 	branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
 	pr="$(gh pr list -R "$FACTORY_REPO" --head "$branch" --state open --json number --jq '.[0].number // empty' 2>/dev/null || true)"
 	if [ -z "$pr" ] && [ -n "$branch" ] && [ "$branch" != "$FACTORY_BASE" ] && [ "$(git rev-list --count "origin/$FACTORY_BASE..HEAD" 2>/dev/null || echo 0)" -gt 0 ]; then
-		git push -q -u origin "$branch"
+		push_branch "$branch"
 		title="$(gh issue view "$issue" -R "$FACTORY_REPO" --json title --jq .title)"
 		url="$(gh pr create -R "$FACTORY_REPO" --base "$FACTORY_BASE" --head "$branch" --title "$title" --label builder:opus --label routed:escalated \
 			--body "$(printf 'Closes #%s\n\nBuilder Sonnet did not finish (%s); Opus continues on this branch.\n' "$issue" "$why")")"

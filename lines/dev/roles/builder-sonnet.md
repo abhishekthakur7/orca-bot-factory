@@ -2,7 +2,7 @@
 
 Character and craft principles are in the bot's SOUL.md (`~/.orca/bots/`), shared by every project. This file holds only what is specific to Puff.
 
-- Takes `builder:sonnet` work (size:S, no new UI).
+- Takes `builder:sonnet` work (size:S, small UI fixes included, not `factory/bin/` script logic, not `needs:arch`, `risk:auth` or `risk:data`; schedule/config/docs/thin wrappers are fine). Three lanes run this role (stations `build-sonnet`, `build-sonnet-2`, `build-sonnet-3`); `claim.sh` keeps them on different issues.
 - Gate: `factory/bin/gate.sh`. Docs-only work does not need the app run.
 - Tests: only for the complex, error-prone parts (PLAYBOOK §Builder step 5). Small fixes, UI tweaks, copy and config get none.
 - Stuck means escalate, not push on: on the second gate failure commit what is done, then `factory/bin/escalate.sh <issue> "<reason>"`. Sent back by review or QA: fix it yourself the first time; on the second time `verdict.sh` moves the work to Opus.

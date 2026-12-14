@@ -1,18 +1,22 @@
 ---
 name: orca-bot-factory
-description: Set up, run and fix an Orca Bot Factory, a team of Orca bots that works a GitHub repository through a pipeline of stations (build, review, QA, ship) on one scheduler. Use it to install the factory into a repo, add or change a station, pause or resume the team, find out why nothing runs, or start a new line (for example a marketing line).
+description: Set up, run and fix an Orca Bot Factory, a team of Orca bots that works a GitHub repository through a pipeline of stations (build, check, ship, release) on one scheduler. Use it to install the factory into a repo, add or change a station, pause or resume the team, find out why nothing runs, or start a new line (for example a marketing line).
 ---
 
 # Orca Bot Factory
 
 A factory has two parts, installed into a repository as `factory/`:
 
-- **The engine** (shared by every line): Nhịp, one Orca automation every 5 minutes that reads `factory/stations.tsv`
-  and dispatches each station's run. It also handles leases (one run per station at a time), model fallback when a
-  model hits its limit, prechecks that spend no model tokens when there is no work, run worktrees and cleanup, the run
-  log, and `brief.sh`, which prints only what a station needs to read.
-- **A line**: the process for one kind of work. `dev` is issue → PR → review → QA → ship. A line is its
-  `PLAYBOOK.md`, `stations.tsv`, `config.sh`, `roles/`, `brief.tsv`, `RUN-line.md` and its own scripts.
+- **The engine** (shared by every line): Nhịp, one Orca automation every 5 minutes whose precheck
+  (`.git/factory/bin/nhip.sh`) runs `tick.sh` from the newest base branch, reads `factory/stations.tsv` and
+  dispatches each station's run. It also handles leases (one run per station at a time), model fallback when a
+  model or the whole Claude account hits its limit, script stations that run no model (chain `script:-`),
+  prechecks that spend no model tokens when there is no work, run worktrees with a shared build pool, cleanup and
+  the disk sweep, the run log, the artifact store, `solo.sh`, `squeeze.sh` (Haiku shortens long output), and
+  `brief.sh`, which prints only what a station needs to read.
+- **A line**: the process for one kind of work. `dev` is the lean flow: design (with a size) → owner approves
+  (`design:ok`) → ready → building → check (one per PR, depth by size) → approved → ship → release per milestone.
+  A line is its `PLAYBOOK.md`, `stations.tsv`, `config.sh`, `roles/`, `brief.tsv`, `RUN-line.md` and its own scripts.
 
 Source: https://github.com/ngoclinh93qt/orca-bot-factory (`engine/`, `lines/<name>/`, `bots/`, `install.sh`).
 The `orca` command ships inside the app: `/Applications/Orca.app/Contents/Resources/bin/orca` if it is not on `PATH`.
@@ -33,7 +37,9 @@ The `orca` command ships inside the app: `/Applications/Orca.app/Contents/Resour
 6. Run the tests: `for t in factory/tests/*-test.sh; do bash "$t" >/dev/null || echo "FAILED $t"; done`.
 7. `gh auth refresh -s project && factory/bin/setup-github.sh`.
 8. Bots: every bot named in `stations.tsv` must exist in Orca (`orca bot list`). The owner creates missing ones;
-   their souls are in `~/orca-bot-factory/bots/<name>/SOUL.md`. Never press Create or approve anything for the owner.
+   their souls are in `~/orca-bot-factory/bots/<name>/SOUL.md`, and `bots/claude-settings.json` is the template
+   for each Claude bot's `<bot home>/.claude/settings.json` (fewer plugins and tools loaded into every call).
+   Never press Create or approve anything for the owner.
 9. Commit `factory/` to the base branch and push. Station runs work in fresh worktrees of `origin/<base>`.
 10. `factory/bin/setup-bots.sh`, then `orca automations list` shows `<project> · Nhịp`.
 
@@ -45,7 +51,11 @@ line's files, unless the owner asks for `--force`.
 Edit the station's row in `factory/stations.tsv`. The columns are separated by tabs:
 `key bot name chain effort cron grace precheck section task`.
 
-- `precheck` is a script in `factory/bin`. Exit 0 means there is work.
+- `precheck` is a script in `factory/bin`. Exit 0 means there is work. `solo.sh <other key> <precheck…>` keeps two
+  stations from running at once (the dev line's `check` and `check-small` share one QA guest).
+- `chain` `script:-` runs no model: the tick starts the `factory/bin` script named in `task` (dev: `ship`, `digest`).
+- Dev line models: builds on Opus (`size:large`, effort medium) and Sonnet (`size:chore|small`); `check` on
+  `fable:claude-fable-5-2,codex:gpt-6.3-astra,opus:opus`, `check-small` on `sonnet:sonnet,opus:opus`.
 - `section` picks the role notes and the `brief.tsv` row.
 
 Commit the change, then rerun `factory/bin/setup-bots.sh`. A new section also needs a row in
@@ -65,8 +75,11 @@ Commit the change, then rerun `factory/bin/setup-bots.sh`. A new section also ne
 4. Run the station's precheck by hand from the main checkout: `factory/bin/<precheck>; echo $?`. Exit 1 means no
    work, which is normal.
 5. A lease stuck from a dead run is in `nhip/<key>.lease`. Nhịp frees it after the TTL in `FACTORY_LEASE_TTL`.
-6. Out of model limit: `factory/bin/codex-limited.sh` or `fable-limited.sh` exits 0 while limited, and the chain
-   then moves to its next model.
+6. Out of model limit: `factory/bin/codex-limited.sh`, `fable-limited.sh` or `claude-limited.sh` (the 5-hour and
+   weekly limit of the whole Claude account) exits 0 while limited, and the chain then moves to its next model; with
+   every model out, the slot is skipped (`skip-limited`).
+7. Dev line: only `design:ok` issues with a size label are built, and at most `FACTORY_WIP_PRS` PRs are in flight.
+   `factory/bin/stuck.sh` lists what is stuck; `factory/bin/dead-claims.sh` lists dead build claims.
 
 ## Start a new line (for example marketing)
 

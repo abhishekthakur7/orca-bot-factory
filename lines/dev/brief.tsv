@@ -1,12 +1,16 @@
-# brief.sh: station glob <TAB> PLAYBOOK "## " headings to print (regex) <TAB> 1 = also print AGENTS.md
-builder-*	^## (Stages|Builder|When real use is required)	1
-reviewer	^## (Stages|Reviewer|When real use is required)	1
+# brief.sh: station glob <TAB> PLAYBOOK "## " headings to print (regex) <TAB> 1 = also print AGENTS.md <TAB> AGENTS.md "## " headings to leave out (regex; optional)
+# The 4th column is this project's example: its AGENTS.md has numbered sections, and §5/§12/§14/§15 are not needed by these stations.
+builder-*	^## (Stages|Builder|When real use is required)	1	^## (5|15)\.
+checker	^## (Stages|Check)	1	^## (5|12|14|15)\.
+reviewer	^## (Stages|Reviewer|When real use is required)	1	^## (5|12|14|15)\.
 qa	^## (Stages|QA|When real use is required)	0
 shipper	^## (Stages|Shipper)	0
 medic	^## (Stages|Medic)	0
-security	^## (Stages|Security)	1
-architect	^## (Stages|Architect)	1
+security	^## (Stages|Security)	1	^## (5|12|14|15)\.
+architect	^## (Stages|Architect)	1	^## 15\.
 improver	^## (Stages|Improver)	0
 jared	^## (Stages|Dev ↔ Marketing)	0
 navigator	^## (Stages|Navigator|Weekly compass)	0
-*	^## Stages	1
+triage	^## (Stages|Triage)	0
+stuck	^## (Stages|Stuck report)	0
+*	^## Stages	1	^## 15\.

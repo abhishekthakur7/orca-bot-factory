@@ -10,10 +10,10 @@ and step 6 lists what to change.
 ## What you need
 
 - **macOS.** The scripts use `lockf`, and QA records the app on screen.
-- **[Orca](https://orca.dev)** with **Claude Code** signed in. **Codex** is optional: QA, Medic and the
-  reviewer's fallback use it first, then fall back to Claude.
+- **[Orca](https://orca.dev)** with **Claude Code** signed in. **Codex** is optional: the Medic uses it first,
+  and the checker and weekly security fall back to it between Fable and Opus.
 - **A GitHub repository you own**, and the GitHub CLI signed in: `gh auth login`.
-- **`jq`, `git` and `python3`**: `brew install jq gh`. Add `ffmpeg` if QA should attach video.
+- **`jq`, `git` and `python3`**: `brew install jq gh`. Add `ffmpeg` if QA should attach video, and [tart](https://tart.run) for the QA guest.
 - **A check script** that builds and tests your project (step 6). The factory uses it instead of CI.
 
 The `orca` command ships inside the app. If it is not on your `PATH`, use
@@ -58,9 +58,11 @@ gh auth refresh -s project          # the board needs the project scope
 factory/bin/setup-github.sh
 ```
 
-This creates the labels (`factory:ready`, `factory:review`, `size:S`, `risk:*`…), a GitHub Project
-with a **Stage** field, and a pinned digest issue. It writes the IDs to `factory/project.env`. It is
-safe to run again.
+This creates the labels (`factory:ready`, `factory:check`, `design:ok`, `size:chore|small|large`,
+`risk:*`…), a GitHub Project with a **Stage** field, and a pinned digest issue. It writes the IDs to
+`project.env` in the shared state folder `.git/factory/` (never in a branch, so no PR can change it).
+It is safe to run again. Moving a board from the older review/QA flow: `factory/bin/switch-lean.sh`
+prints what it would change, `--apply` does it.
 
 ## 4. Create the bots
 
@@ -74,9 +76,9 @@ so you create them once.
 | Gavin | Design lead | `bots/gavin` |
 | Erlich | Designer | `bots/erlich` |
 | Dinesh | Builder | `bots/dinesh` |
-| Gilfoyle | Reviewer and weekly security | `bots/gilfoyle` |
-| Big Head | QA | `bots/big-head` |
-| Laurie | Shipper, medic, pipeline improver | `bots/laurie` |
+| Gilfoyle | Checker (one check per PR) and weekly security | `bots/gilfoyle` |
+| Big Head | QA (the older review/QA flow; idle in the lean flow) | `bots/big-head` |
+| Laurie | Ship, release, digest, medic, pipeline improver | `bots/laurie` |
 | Jared | Dev ↔ marketing liaison | `bots/jared` |
 
 1. Create each bot in Orca with exactly that name. You can ask any Orca bot to "create a bot named
@@ -90,14 +92,25 @@ so you create them once.
 
    The bot names and Monica's folder (`monicai`) must match what `orca bot list` shows. Other
    factory scripts and the station table refer to bots by name.
+3. For each bot that runs on Claude, copy [`bots/claude-settings.json`](../bots/claude-settings.json)
+   to `<bot home>/.claude/settings.json` and edit it. Every model call of a run starts by loading the
+   bot's plugins, MCP tools, skills, CLAUDE.md files and memory, and then re-reads all of it on every
+   later call, so whatever a station never uses is paid for many times per run. The template turns
+   plugins off (list yours), denies the subagents, tools and MCP servers a station never needs (keep
+   `Explore`, which RUN.md uses), excludes your personal `CLAUDE.md` (put its real path), turns off auto
+   memory and Claude in Chrome, sends subagents to Haiku, caps tool output, and compacts long sessions
+   at 120k tokens. The plugin and MCP names in it are examples.
 
 ## 5. Choose the models
 
 Every scheduled job is one row of `factory/stations.tsv`: which bot runs it, on which schedule, with
 which models, and which script decides whether there is work at all. The `chain` column lists models
-in order of preference: `fable:claude-fable-5-2,codex:gpt-6.2-astra,opus:opus` means Fable, then GPT
+in order of preference: `fable:claude-fable-5-2,codex:gpt-6.3-astra,opus:opus` means Fable, then GPT
 through Codex when Fable is out of limit, then Opus. **Without Codex, remove the `codex:` entries.**
-A chain may be a single model.
+A chain may be a single model. A chain of `script:-` runs no model at all: the tick starts the script
+named in the `task` column (the dev line's `ship` and `digest`). The dev line's defaults: builds on
+Opus (`size:large`, effort medium) and Sonnet; `check` on Fable → GPT → Opus for large PRs and
+`check-small` on Sonnet → Opus for small ones; `factory/bin/squeeze.sh` lets Haiku shorten long logs.
 
 ## 6. Adapt it to your project
 
@@ -105,8 +118,14 @@ These parts are written for Puff. Change them to fit your repo:
 
 - **`tools/dev/verify.sh`**: `factory/bin/gate.sh` runs this script on every PR, instead of CI. Create
   it in your repo so that it builds, tests and exits non-zero on failure.
-- **`factory/bin/run-app.sh`**: starts the app for QA. **`factory/bin/release.sh`**: builds and installs
-  a release. Point both at your app, or remove the `release` row from `stations.tsv`.
+- **`factory/bin/run-app.sh`**: starts the app for real use. **`factory/bin/ship-release.sh`**: Puff's
+  release per milestone (export, sign and notarize, push to itch.io with butler, smoke in the QA
+  guest, roll back on a red smoke); set `FACTORY_ITCH_TARGET`, `FACTORY_NOTARY_PROFILE` and
+  `FACTORY_RELEASE_AUTH_ENDPOINT`, replace the steps with yours, or remove the `release` row from
+  `stations.tsv`.
+- **The QA guest** (`factory/bin/vm.sh`, `factory/vm/build-image.sh`): a macOS 27 tart VM where the
+  checker runs each design's E2E steps. Set `FACTORY_VM_IMAGE`, `FACTORY_VM_PROCESSES` and
+  `FACTORY_VM_APP_DATA`, adapt the app path and log, or check without a guest.
 - **`factory/PLAYBOOK.md`** and **`factory/roles/`**: the process and each role's project notes.
   Replace Puff's specifics (the `GOALS.md` path, the architecture list, design-system links) with
   yours.
@@ -131,23 +150,26 @@ orca automations list                # shows "<repo> · Nhịp"
 ```
 
 This creates one automation, **Nhịp**, on Laurie, running every 5 minutes. Each tick, its precheck
-(`factory/bin/tick.sh`) looks at the rows of `stations.tsv` whose time has come. For each station it
+(`.git/factory/bin/nhip.sh`, which moves the factory's own worktree `<repo>-wt/factory-live` to the
+newest base branch and runs its `factory/bin/tick.sh`, so merged factory fixes are live at once) looks at the rows of `stations.tsv` whose time has come. For each station it
 runs the station's own work check, and starts a run on the first model in the chain that still has
 limit. When there is no work, no model runs, so an idle factory costs nothing. Run the script again
 after you edit `stations.tsv`.
 
 ## 8. Give it work
 
-Talk to **Monica** in Orca about what you want. She asks what it is for, splits it into small issues,
-labels them, and routes UI work through design and bigger changes through architecture. From
-`factory:ready` on, the pipeline runs by itself:
+Talk to **Monica** in Orca about what you want. She asks what it is for, writes a design for each
+small issue (size, "Done when", the E2E steps, milestone), and sends you the waiting designs in one
+batch. You approve a design with `design:ok`; from then on the pipeline runs by itself:
 
 ```
-idea → [design] → [arch] → ready → building → review → qa → approved → merged
+idea → design → (design:ok) → ready → building → check → approved → merged → released per milestone
 ```
 
-You only step in when an issue or PR gets `factory:needs-human`. Every evening the digest issue sums up
-the day.
+One check per PR, its depth set by the size: `size:chore` gate only, `size:small` gate + E2E in the QA
+guest, `size:large` gate + code read + E2E. Two failed check rounds park a PR (`factory:parked`), which
+blocks nothing. Every evening the digest issue sums up the day (read only); a stuck report and a
+triage run keep milestones and ETAs current.
 
 ## 9. Watch it and see what it costs
 

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Attaches this project's stations to the Orca Bots team (bots are shared by every project; see PLAYBOOK §The bot team).
 # Stations, schedules, models and prechecks live in factory/stations.tsv. Safe to rerun. Two modes (FACTORY_SCHEDULER, config.sh):
-#   nhip (default): one automation "<project> · Nhịp" on Laurie whose precheck factory/bin/tick.sh dispatches each station run (#118);
+#   nhip (default): one automation "<project> · Nhịp" on Laurie whose precheck dispatches each station run (#118): $STATE/bin/nhip.sh,
+#                    installed here from origin/main, moves <checkout>-wt/factory-live to origin/main and runs its tick.sh (#255);
 #                    removes old station automations named in the table.
 #   stations (the way back, `FACTORY_SCHEDULER=stations factory/bin/setup-bots.sh`): disables and removes Nhịp, removes one-off runs not yet run,
 #                    clears leases, then recreates one automation per station (with model fallbacks through factory/bin/lane.sh).
@@ -49,9 +50,10 @@ if [ "$MODE" = nhip ]; then
 		done
 	done < <(rows)
 	"$B/tick.sh" --seed # stations without a .slot get the latest slot: a job the old schedule just ran is not dispatched again
-	name="$P · Nhịp"; id="$(id_of "$name")"
-	prompt="Nhịp alarm run ($P). Read the last 20 lines of $STATE_DIR/nhip/error.log if it exists; if not, report \"the Nhịp precheck could not run\", with the output of \`git -C $M branch --show-current\` and the path to $B/tick.sh. Send the owner 3 lines in Vietnamese: what happened, since when, what to do. Change nothing."
-	pc=(--precheck "\"$B/tick.sh\"; [ \$? -eq 1 ] && exit 1; exit 0" --precheck-timeout 120 --missed-run-grace-minutes 10)
+	bash "$FACTORY_DIR/bin/nhip.sh" install || die "could not install $STATE_DIR/bin/nhip.sh from origin/$FACTORY_BASE"
+	L="$STATE_DIR/bin/nhip.sh"; name="$P · Nhịp"; id="$(id_of "$name")"
+	prompt="Nhịp alarm run ($P). Read the last 20 lines of $STATE_DIR/nhip/error.log if it exists; if not, report \"the Nhịp precheck could not run\", with the output of \`git -C $M-wt/factory-live log -1 --oneline\` and the paths $L and $M-wt/factory-live/factory/bin/tick.sh. Send the owner 3 lines in Vietnamese: what happened, since when, what to do. Change nothing."
+	pc=(--precheck "\"$L\"; [ \$? -eq 1 ] && exit 1; exit 0" --precheck-timeout 120 --missed-run-grace-minutes 10)
 	if [ -n "$id" ]; then
 		"$ORCA" automations edit "$id" --prompt "$prompt" --agent claude --model sonnet --effort low --trigger "*/5 * * * *" \
 			--timezone "$TZ_" "${pc[@]}" --json >/dev/null && echo "updated $name"

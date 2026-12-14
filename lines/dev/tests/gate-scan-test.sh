@@ -3,6 +3,7 @@
 # and never leak the marker into stdout/stderr/log. Uses a temp Git remote, a fake gh, a fake marker.
 # Run when gate.sh changes: bash factory/tests/gate-scan-test.sh
 set -uo pipefail
+export FACTORY_LEDGER_DIRECT=1   # the copy under test runs itself; gate-main-test.sh covers the hand-off to main's copy
 src="$(cd "$(dirname "$0")/.." && pwd -P)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 marker="sk-$(printf 'Q%.0s' {1..24})"   # built at run time so this file holds no fake secret itself
@@ -25,19 +26,43 @@ clean_check() { # name
 	check "$1: no marker in stdout/stderr" 0 "$(grep -c "$marker" "$tmp/out")"
 	check "$1: no marker in the log" 0 "$(cat "$tmp"/repo/.git/factory/logs/gate-*.log 2>/dev/null | grep -c "$marker")"
 	check "$1: remote untouched" no "$(remote_has)"; }
+last_note() { tail -1 "$tmp/repo/.git/factory/runs.jsonl" | jq -r .note | cut -d' ' -f1; }
+names() { # name rule file -> the kept log names the finding's rule, file and commit (#272)
+	local kept; kept="$(sed -n 's/^GATE=.* LOG=//p' "$tmp/out")"
+	check "$1: log names the rule" yes "$(grep -qE "^ *RuleID: +$2\$" "$kept" && echo yes || echo no)"
+	check "$1: log names the file" yes "$(grep -qE "^ *File: +$3\$" "$kept" && echo yes || echo no)"
+	check "$1: log names the commit" yes "$(grep -qE "^ *Commit: +$(git rev-parse --short HEAD)\$" "$kept" && echo yes || echo no)"; }
 
 # 1. Fallback path (no gitleaks), secret found.
 check "fallback finds secret: gate fails" 1 "$(run)"; clean_check "fallback/secret"
+check "fallback: output says gitleaks is missing" 1 "$(grep -c 'gitleaks is not installed' "$tmp/out")"
+check "fallback: run log names the scanner" scanner=builtin "$(last_note)"
+names fallback/secret key-assignment leak.txt
+# 1b. Fallback: a non-ASCII file name is logged as its repository path, not Git's quoted diff header (#272).
+echo "token = \"$marker\"" >"ghi chú.txt"; git add "ghi chú.txt"; git commit -qm "leak non-ASCII"
+check "fallback non-ASCII name: gate fails" 1 "$(run)"; clean_check "fallback/non-ASCII"
+names fallback/non-ASCII key-assignment "ghi chú.txt"
+git reset -q --hard HEAD~1
+# 1c. Fallback: a path containing " b/" is logged whole, not cut at the last " b/" of the diff header (#272 K3).
+mkdir -p "notes b"; echo "token = \"$marker\"" >"notes b/fixture.txt"; git add "notes b"; git commit -qm "leak spaced path"
+check "fallback spaced path: gate fails" 1 "$(run)"; clean_check "fallback/spaced path"
+names "fallback/spaced path" key-assignment "notes b/fixture.txt"
+git reset -q --hard HEAD~1
 # 2. Fallback path, scanner error (cannot fetch origin).
 git remote set-url origin "$tmp/missing.git"
 check "fallback scanner error: gate fails" 1 "$(run)"; clean_check "fallback/error"
+check "fallback scanner error: run log names no scanner" scanner=none "$(last_note)"
 git remote set-url origin "$tmp/remote.git"
-# 3. Fake gitleaks: secret found (code 1, prints the marker if anything leaks).
-printf '#!/bin/sh\necho "RuleID:      generic"\necho "File:        leak.txt"\necho "Line: token = %s"\nexit 1\n' "$marker" >"$fakebin/gitleaks"; chmod +x "$fakebin/gitleaks"
+# 3. Fake gitleaks: secret found (code 1, prints the marker if anything leaks; like gitleaks, prints findings only with -v).
+printf '#!/bin/sh\ncase " $* " in *" -v "*) echo "RuleID:      generic"; echo "File:        leak.txt"; echo "Commit:      %s";; esac\necho "Line: token = %s"\nexit 1\n' "$(git rev-parse --short HEAD)" "$marker" >"$fakebin/gitleaks"; chmod +x "$fakebin/gitleaks"
 check "gitleaks finds secret: gate fails" 1 "$(run)"; clean_check "gitleaks/secret"
+check "gitleaks: no missing-scanner warning" 0 "$(grep -c 'gitleaks is not installed' "$tmp/out")"
+check "gitleaks: run log names only the scanner that ran" scanner=gitleaks "$(last_note)"
+names gitleaks/secret generic leak.txt
 # 4. Fake gitleaks: error (code 2, prints the marker to stderr).
 printf '#!/bin/sh\necho "boom %s" >&2\nexit 2\n' "$marker" >"$fakebin/gitleaks"
 check "gitleaks error: gate fails" 1 "$(run)"; clean_check "gitleaks/error"
+check "gitleaks error: run log names only the scanner that ran" scanner=gitleaks "$(last_note)"
 rm "$fakebin/gitleaks"
 # 5. Fallback: marker on the first line, then over 64 KB of added lines (grep -q in a pipe once missed it through SIGPIPE).
 { echo "token = \"$marker\""; for i in $(seq 2000); do echo "added line number $i, long enough to overflow the pipe buffer"; done; } >big.txt
@@ -61,7 +86,38 @@ git --git-dir="$tmp/remote.git" update-ref -d refs/heads/factory/test 2>/dev/nul
 { printf '\377'; echo "token = \"$marker\""; } >bin.txt; git add bin.txt; git commit -qm bin
 check "fallback, non-UTF-8 byte: gate fails" 1 "$(LC_ALL=en_US.UTF-8 run)"; clean_check "fallback/odd byte"
 git --git-dir="$tmp/remote.git" update-ref -d refs/heads/factory/test 2>/dev/null; git reset -q --hard main
-# 7. Clean: push and pass the gate.
+# 6d. Fallback: the project's key-file line (tools/dev/export-keychain-to-env.sh) and current key shapes, each in the key file and on a line of its own (#261).
+# Fake values are built at run time so this file holds none itself.
+rep() { printf "$1%.0s" $(seq "$2"); }
+key_line() { printf "PUFF_%s__X__Y='%s'\n" SECRET "$1"; }
+for v in "$(rep 0123456789abcdef 2)" "gh""p_$(rep A 36)" "AI""za$(rep B 35)" "sk-""proj-$(rep C 40)" "sk-""ant-api03-$(rep D 40)" "lin_""api_$(rep E 40)"; do
+	for form in key own; do
+		case "$v" in [0-9]*) [ "$form" = own ] && continue ;; esac   # a bare hex value is only a secret in the key file (K1)
+		name="${v:0:7}…/$form"; marker="$v"
+		if [ "$form" = key ]; then key_line "$v"; else echo "$v"; fi >keys.txt
+		git add keys.txt; git commit -qm keys
+		check "$name: gate fails" 1 "$(run)"; check "$name: reason=secret" 1 "$(grep -c 'GATE=fail:secret' "$tmp/out")"; clean_check "$name"
+		git reset -q --hard main
+	done
+done
+# 6e. Stand-in gitleaks that reports nothing: a key-file line is still stopped by the built-in patterns (#272 K1, K6).
+printf '#!/bin/sh\nexit 0\n' >"$fakebin/gitleaks"; chmod +x "$fakebin/gitleaks"
+marker="$(rep 0123456789abcdef 2)"; key_line "$marker" >keys.txt; git add keys.txt; git commit -qm keys
+check "clean gitleaks, key file: gate fails" 1 "$(run)"; check "clean gitleaks, key file: reason=secret" 1 "$(grep -c 'GATE=fail:secret' "$tmp/out")"; clean_check "clean gitleaks/key file"
+check "clean gitleaks: run log names the scanners" scanner=gitleaks+builtin "$(last_note)"
+names "clean gitleaks/key file" puff-key-file keys.txt
+# 6f. Fetch error with gitleaks installed: the gate stops before either scanner, and the run log says none ran (#272 K5).
+git remote set-url origin "$tmp/missing.git"
+check "gitleaks, fetch error: gate fails" 1 "$(run)"; check "gitleaks, fetch error: reason=scanner" 1 "$(grep -c 'GATE=fail:scanner' "$tmp/out")"
+check "gitleaks, fetch error: run log names no scanner" scanner=none "$(last_note)"
+git remote set-url origin "$tmp/remote.git"
+git reset -q --hard main
+marker="sk-$(rep Q 24)"
+# 7. Clean: push and pass the gate. Key-file names without values (.env.example) pass.
+printf 'PUFF_%s__TOBI_FISH_AUDIO__TOBI=\n' SECRET >.env.example; git add -f .env.example; git commit -qm names
+check "clean branch, clean gitleaks: gate passes" 0 "$(run)"
+rm "$fakebin/gitleaks" "$tmp/repo/.git/factory/logs/errors.log" 2>/dev/null || true
 check "clean branch: gate passes" 0 "$(run)"
+check "clean branch: no false error lines in errors.log" 0 "$(cat "$tmp/repo/.git/factory/logs/errors.log" 2>/dev/null | grep -c gate.sh)"
 check "clean branch: remote has the branch" yes "$(remote_has)"
 [ "$fails" -eq 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

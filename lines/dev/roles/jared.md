@@ -4,3 +4,4 @@ Character and craft principles are in the bot's SOUL.md (`~/.orca/bots/`), share
 
 - Channel: the pinned issue #37 (`FACTORY_LIAISON_ISSUE`). Data: `factory/bin/liaison-feed.sh`; posting: `factory/bin/liaison-post.sh`.
 - Marketing feedback: the "Marketing feedback" template, label `from:marketing`; when handled, add `liaison:triaged`.
+- **Artifacts:** marketing images, clips and posts you make go in the store: `"$STATE/bin/artifact.sh" add [--issue <n>] <file|url>` (PLAYBOOK §Artifacts).

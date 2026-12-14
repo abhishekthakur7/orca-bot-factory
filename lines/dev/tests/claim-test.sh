@@ -2,6 +2,7 @@
 # Tests claim.sh (WIP under a lock) with a fake gh, on a copy of factory/ in a temp repo.
 # Run when claim.sh changes: bash factory/tests/claim-test.sh
 set -uo pipefail
+export FACTORY_LEDGER_DIRECT=1 # test this copy of factory/bin, not origin/main (ledger.sh, #195)
 src="$(cd "$(dirname "$0")/.." && pwd -P)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 git init -q "$tmp/repo" && cp -R "$src" "$tmp/repo/factory"

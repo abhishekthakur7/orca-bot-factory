@@ -7,14 +7,27 @@ export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 trap 'rc=$?; msg="factory: error $rc at ${BASH_SOURCE[0]##*/}:$LINENO: $BASH_COMMAND"; echo "$msg" >&2; echo "$(date -u +%FT%TZ) $msg" >> "${STATE_DIR:-/tmp}/logs/errors.log" 2>/dev/null' ERR
 command -v gh >/dev/null || { echo "factory: gh not found" >&2; exit 1; }
 FACTORY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
-REPO_ROOT="$(cd "$FACTORY_DIR/.." && pwd -P)"
+# FACTORY_REPO_ROOT: set by a line's launcher (the dev line's ledger.sh) when it runs a script from a snapshot of origin/<base>,
+# so the caller's worktree stays the root.
+REPO_ROOT="${FACTORY_REPO_ROOT:-$(cd "$FACTORY_DIR/.." && pwd -P)}"
 # shellcheck source=/dev/null
 . "$FACTORY_DIR/config.sh"
-# shellcheck source=/dev/null
-[ -f "$FACTORY_DIR/project.env" ] && . "$FACTORY_DIR/project.env"
 COMMON_DIR="$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir)"
 STATE_DIR="$COMMON_DIR/factory"
 mkdir -p "$STATE_DIR/logs"
+# project.env lives in the shared state dir inside .git, where no branch, worktree or checkout can place it: a branch must not
+# override config.sh (#195, #225). An older install kept it untracked in the main checkout: moved here once. One a branch
+# committed there is never read.
+old_env="$(dirname "$COMMON_DIR")/factory/project.env"
+if [ ! -f "$STATE_DIR/project.env" ] && [ -f "$old_env" ]; then
+	if git -C "$(dirname "$COMMON_DIR")" ls-files --error-unmatch factory/project.env >/dev/null 2>&1; then
+		echo "factory: warning: ignoring $old_env (committed on the main checkout's branch); project settings are read from $STATE_DIR/project.env only (#225)" >&2
+	else
+		mv "$old_env" "$STATE_DIR/project.env" && echo "factory: moved $old_env to $STATE_DIR/project.env (#225)" >&2
+	fi
+fi
+# shellcheck source=/dev/null
+[ -f "$STATE_DIR/project.env" ] && . "$STATE_DIR/project.env"
 RUNS="$STATE_DIR/runs.jsonl"
 # The line's stages (config.sh sets FACTORY_STAGES); each is a factory:<stage> label.
 STAGES="${FACTORY_STAGES:-idea ready building review approved needs-human}"
@@ -28,6 +41,11 @@ digest_issue() {
 	gh api "repos/$FACTORY_REPO/issues?state=open&labels=factory:digest&per_page=100" --jq '[.[]|select(.pull_request|not)|.number]|min // empty'
 }
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+access_line() { # error-output exit-code: the one line kept from a failed git/gh access check (#128, #246), token-like strings masked
+	local line; line="$( { grep -m1 -E '^ *X ' <<<"$1" || grep -m1 . <<<"$1" || true; } | sed -E 's/^ *X //; s/(gh[opsu]_|github_pat_)[A-Za-z0-9_]+/***/g' | cut -c1-200)"
+	[ -n "$line" ] || [ "${2:-}" != 124 ] || line="no answer within 20 seconds"   # timeout exits 124 with an empty stderr
+	echo "${line:-no message}"
+}
 
 # Change the stage label: remove every other factory:<stage>, then add the new one.
 # Labels go through the REST API (issues and PRs share the endpoint). Not `gh pr edit`: gh 2.63 still reads
@@ -51,8 +69,9 @@ set_stage() { # kind(issue|pr) number stage
 	for s in $STAGES; do [ "$s" = "$stage" ] || rm+=("factory:$s"); done
 	# Labels the line clears when a PR leaves needs-human (config.sh FACTORY_PR_CLEAR_OFF_NEEDS_HUMAN, space separated).
 	[ "$kind" = pr ] && [ "$stage" != needs-human ] && for s in ${FACTORY_PR_CLEAR_OFF_NEEDS_HUMAN:-}; do rm+=("$s"); done
-	label_add "$num" "factory:$stage"
-	label_rm "$num" "${rm[@]}"
+	# Explicit `|| return`: called after `||`, set -e is off here and a failed add would still drop the old stage (#268).
+	label_add "$num" "factory:$stage" || return 1
+	label_rm "$num" "${rm[@]}" || return 1
 	[ "$kind" = issue ] && project_sync "$num" "$stage" || true
 }
 
@@ -80,7 +99,7 @@ run_words() { # station result ref
 	esac
 	case "$r" in
 	claimed|claimed-rework) outcome=claimed ;; noship) outcome=changes ;; fail|deps-error) outcome=failed ;;
-	skipped-deps|wip-full|lease-*|skip-grace) outcome=skipped ;; yielded) outcome=released ;; escalated) outcome=handed-off ;;
+	skipped-deps|wip-full|lease-*|skip-grace|skip-limited|wait-slot) outcome=skipped ;; yielded) outcome=released ;; escalated) outcome=handed-off ;;
 	needs-mouse|stuck) outcome=needs-human ;;
 	opened|moved|pass|changes|failed|blocked|merged|dispatched|skipped|stale|released|dropped|handed-off|needs-human) outcome="$r" ;;
 	*) outcome=info ;;
@@ -95,7 +114,7 @@ run_words() { # station result ref
 			qa) case "$outcome" in pass) place=ship ;; changes) place=build ;; dropped|released) ;; *) place=qa ;; esac ;;
 			ship) [ "$outcome" = merged ] && place=done || place=ship ;;
 			gate) place=build ;;
-			build) [ "$outcome" = opened ] && place=review || place=build ;;
+			build) case "$outcome" in opened) place=review ;; released) [ "${ref%%#*}" = issue ] && place=ready || place=build ;; *) place=build ;; esac ;;
 		esac; fi
 	fi
 	echo "$role $outcome $place"

@@ -5,7 +5,7 @@ set -uo pipefail
 src="$(cd "$(dirname "$0")/.." && pwd -P)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 git init -q "$tmp/repo" && cp -R "$src" "$tmp/repo/factory" && rm -f "$tmp/repo/factory/project.env"
-bin="$tmp/repo/factory/bin"; env="$tmp/repo/factory/project.env"
+bin="$tmp/repo/factory/bin"; env="$tmp/repo/.git/factory/project.env"; mkdir -p "$tmp/repo/.git/factory"
 export ISSUES="$tmp/issues" CREATED="$tmp/created" COMMENTS="$tmp/comments"   # ISSUES: one line per issue "<number> <open|closed> [digest]"
 export FACTORY_PROJECT_ID=P FACTORY_PROJECT_NUMBER=1   # skip creating the GitHub Project
 fails=0
@@ -25,6 +25,9 @@ gh() { [ -z "${GH_FAIL:-}" ] || { echo "HTTP 401: Bad credentials" >&2; return 1
 		local n=$(( $(wc -l <"$ISSUES") + 100 )); echo "$n open digest" >>"$ISSUES"; echo "$n" >>"$CREATED"
 		echo "https://github.com/acme/app/issues/$n" ;;
 	"issue comment") echo "$3" >>"$COMMENTS" ;;
+	# The daily summary's reads (lean flow): answered from $SUM when it is set.
+	"pr list") [ -n "${SUM:-}" ] || return 0; case "$*" in *merged*) cat "$SUM/merged.json" ;; *factory:parked*) cat "$SUM/parked.json" ;; esac ;;
+	"issue list") [ -n "${SUM:-}" ] || return 0; case "$*" in *factory:idea*) cat "$SUM/ideas.json" ;; *closed*) cat "$SUM/closed.json" ;; esac ;;
 	"project field-list") echo '{"fields":[]}' ;;
 	*) : ;;   # label create, issue pin, and digest.sh's reads (all have `|| true`)
 	esac; }
@@ -68,5 +71,29 @@ check "gh fails: digest posts nothing" 0 "$(lines "$COMMENTS")"
 reset; echo "FACTORY_DIGEST_ISSUE=151" >"$env"
 GH_FAIL_API=1 "$bin/setup-github.sh" >/dev/null 2>&1; rc=$?; check "gh fails: setup exits non-zero" yes "$([ "$rc" -ne 0 ] && echo yes || echo no)"
 check "gh fails: setup creates nothing" 0 "$(lines "$CREATED")"
+
+# summary_sections (lean flow): one read-only daily summary: shipped, released, parked with the reason, Real Mac checks,
+# proposals for the next design batch; nothing in it asks the owner anything.
+reset; echo "151 open digest" >"$ISSUES"; export SUM="$tmp/sum"; mkdir -p "$SUM"
+echo '[{"number":401,"title":"Puff waves back"}]' >"$SUM/merged.json"
+jq -n --arg b "$(printf '<!-- factory:check:changes sha=%s -->\n### check · changes\n\nDone when line 2 not met: the wave never ends.\n' "$(printf 'a%.0s' {1..40})")" \
+	'[{"number":402,"title":"Wave timing","comments":[{"body":"hello"},{"body":$b}]}]' >"$SUM/parked.json"
+echo '[{"number":403,"title":"Faster first words","body":"Size: small\nReal Mac: first words under 1.2 s on the Neural Engine\n"},
+       {"number":405,"title":"Copy fix","body":"Size: chore\nReal Mac: none\n"}]' >"$SUM/closed.json"
+echo '[{"number":404,"title":"Puff hums while you type"}]' >"$SUM/ideas.json"
+mkdir -p "$tmp/repo/.git/factory"
+printf '{"time":"%s","station":"release","ref":"v0.1.3","result":"live","rounds":0,"note":"on acme/app:mac, tagged v0.1.3, smoke green"}\n' "$(date -u +%FT%TZ)" >"$tmp/repo/.git/factory/runs.jsonl"
+"$bin/digest.sh" >"$tmp/summary.md" 2>&1; check "summary exits 0" 0 "$?"
+f="$tmp/summary.md"
+for h in "Shipped" "Released" "Parked" "Real Mac checks" "Proposals for the next design batch"; do
+	check "summary_sections: $h" 1 "$(grep -c "^### $h" "$f")"
+done
+check "summary: shipped item" 1 "$(grep -c '#401 Puff waves back' "$f")"
+check "summary: released item" 1 "$(grep -c 'v0.1.3 live' "$f")"
+check "summary: parked with its reason" 1 "$(grep -c '#402 Wave timing.*the wave never ends' "$f")"
+check "summary: Real Mac line, none skipped" "1 0" "$(grep -c '#403 Faster first words.*Neural Engine' "$f") $(grep -c '#405' "$f")"
+check "summary: proposal" 1 "$(grep -c '#404 Puff hums while you type' "$f")"
+check "summary: asks the owner nothing" "0 0" "$(grep -c 'Waiting on the owner' "$f") $(grep -c '?$' "$f")"
+unset SUM
 
 [ "$fails" -eq 0 ] && echo "digest-test: all passed" || { echo "digest-test: $fails failed"; exit 1; }

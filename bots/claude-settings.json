@@ -1,0 +1,50 @@
+{
+  "enabledPlugins": {
+    "code-review@claude-plugins-official": false,
+    "frontend-design@claude-plugins-official": false,
+    "superpowers@claude-plugins-official": false
+  },
+  "claudeMdExcludes": [
+    "/Users/<you>/CLAUDE.md"
+  ],
+  "permissions": {
+    "deny": [
+      "Agent(Plan)",
+      "Agent(claude)",
+      "Agent(claude-code-guide)",
+      "Agent(fork)",
+      "Agent(general-purpose)",
+      "Agent(statusline-setup)",
+      "Agent(web-fetch)",
+      "Artifact",
+      "AskUserQuestion",
+      "ListAgents",
+      "ReportFindings",
+      "Skill",
+      "Workflow",
+      "mcp__claude-in-chrome",
+      "mcp__claude_ai_Gmail",
+      "mcp__claude_ai_Google_Calendar",
+      "mcp__claude_ai_Google_Drive"
+    ]
+  },
+  "modelSettings": {
+    "claude-opus-5-5": {
+      "autoCompactWindow": 120000
+    },
+    "claude-fable-5-2": {
+      "autoCompactWindow": 120000
+    },
+    "claude-sonnet-5-5": {
+      "autoCompactWindow": 120000
+    }
+  },
+  "env": {
+    "ENABLE_CLAUDEAI_MCP_SERVERS": "false",
+    "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+    "BASH_MAX_OUTPUT_LENGTH": "20000",
+    "CLAUDE_CODE_SUBAGENT_MODEL": "claude-haiku-5-5"
+  },
+  "autoMemoryEnabled": false,
+  "claudeInChromeDefaultEnabled": false
+}

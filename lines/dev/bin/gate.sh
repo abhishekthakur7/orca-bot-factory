@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Machine gate (instead of CI, GitHub Actions is out of quota): scan for secrets, push the branch, run tools/dev/verify.sh,
 # writes the commit status "factory/checks" to GitHub. Only this script may write the status.
+# The gate judges the PR's tree with origin/main's rules: lib.sh hands a copy started from a worktree to $STATE/bin/gate.sh
+# (ledger.sh), which runs origin/main's gate.sh, and verify.sh is read from that same main commit, never from the PR branch.
 . "$(dirname "$0")/lib.sh"
-cd "$(git rev-parse --show-toplevel)"
+cd "$REPO_ROOT"
 branch="$(git rev-parse --abbrev-ref HEAD)"
 [ "$branch" != "$FACTORY_BASE" ] || die "do not run the gate on $FACTORY_BASE; use gate-main.sh"
 [ -z "$(git status --porcelain --untracked-files=no)" ] || die "uncommitted changes"
@@ -16,43 +18,89 @@ keep_fail_log() {
 	echo "$keep"
 }
 # Scan for secrets BEFORE the first push: no Git object leaves the machine while in doubt. A scanner error also stops.
-# Only masked facts are written (count, rule name, file, commit); never the matching line itself.
+# Only masked facts are written (rule name, file, commit); never the matching line itself.
+# The built-in patterns below always run; gitleaks runs first when installed (its default rules miss the project's key file, #272).
+# Without gitleaks every run says so (in its output and the run log's note).
+scanner=builtin; command -v gitleaks >/dev/null && scanner=gitleaks+builtin
+# Built-in rules as name/pattern pairs: a line of the project's key file (tools/dev/export-keychain-to-env.sh) with a value,
+# a quoted key assignment, and the current OpenAI, Anthropic, AWS, GitHub, Google and Linear key shapes.
+builtin_rules=(
+	key-assignment '(api[_-]?key|secret|token|password)["'"'"' ]*[:=] *["'"'"'][A-Za-z0-9_\-]{16,}'
+	puff-key-file 'PUFF_SECRET__[A-Za-z0-9_]+=["'"'"']?[^"'"'"' \$]{16,}'
+	openai-key 'sk-[A-Za-z0-9]{20,}|sk-proj-[A-Za-z0-9_\-]{20,}'
+	anthropic-key 'sk-ant-[A-Za-z0-9_\-]{20,}'
+	aws-access-key 'AKIA[0-9A-Z]{16}'
+	private-key '-----BEGIN [A-Z ]*PRIVATE KEY'
+	github-token 'gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{50,}'
+	google-api-key 'AIza[0-9A-Za-z_\-]{30,}'
+	linear-api-key 'lin_api_[A-Za-z0-9]{30,}'
+)
+# Prints RuleID/File/Commit once per rule and file (the newest commit that added it, in git log order) that a built-in rule matches in the scan file;
+# returns 1 if any did. Runs in a subshell: LC_ALL=C for every tool, so non-UTF-8 bytes do not make grep, cut or sed drop lines.
+builtin_findings() {
+	export LC_ALL=C
+	local i hits=""
+	for ((i = 0; i < ${#builtin_rules[@]}; i += 2)); do
+		# grep -n reads the file directly (grep -q in a pipe sends SIGPIPE upstream); cut keeps only the line number.
+		# || true: a rule with no match must not fail the pipeline (pipefail + the ERR trap in lib.sh would log a false error).
+		hits="$hits$({ grep -n -a -E -i "^\+.*(${builtin_rules[i+1]})" "$1" || true; } | cut -d: -f1 | sed "s/\$/:${builtin_rules[i]};/" | tr -d '\n')"
+	done
+	[ -n "$hits" ] || return 0
+	awk -v hits="$hits" '
+		BEGIN { n = split(hits, h, ";"); for (i = 1; i <= n; i++) if (split(h[i], p, ":") == 2) rule[p[1]] = rule[p[1]] " " p[2] }
+		/^commit / { commit = $2 }
+		# The file comes from the "+++ b/<path>" header (Git adds a tab after a path with a space), not "diff --git a/<path> b/<path>",
+		# which cannot be split when the path itself contains " b/" (#272 K3). Only header lines count, never a hunk line.
+		/^diff --git / { file = ""; header = 1 }
+		/^@@ / { header = 0 }
+		header && /^\+\+\+ b\// { file = substr($0, 7); sub(/\t$/, "", file) }
+		(NR in rule) { m = split(rule[NR], r, " "); for (k = 1; k <= m; k++) { key = r[k] SUBSEP file
+			if (!(key in seen)) { seen[key] = 1; print "RuleID: " r[k]; print "File:   " file; print "Commit: " commit } } }' "$1"
+	return 1
+}
 scan_secrets() {
-	echo "== secret scan (before push)"
-	git fetch -q origin "$FACTORY_BASE" || { echo "scanner error: could not fetch origin/$FACTORY_BASE"; return 2; }
+	echo "== secret scan (before push), scanners: $scanner"
+	git fetch -q origin "$FACTORY_BASE" || { scanner=none; echo "scanner error: could not fetch origin/$FACTORY_BASE"; return 2; }   # no scanner ran (#272 K5)
 	local range="origin/$FACTORY_BASE..HEAD" out rc
-	if command -v gitleaks >/dev/null; then
-		out="$(gitleaks git --log-opts="$range" --redact --no-banner . 2>&1)"; rc=$?
+	if [ "$scanner" != builtin ]; then
+		# -v prints each finding (with --redact the value is masked); only its RuleID, File and Commit lines are kept.
+		out="$(gitleaks git -v --no-color --log-opts="$range" --redact --no-banner . 2>&1)"; rc=$?
+		[ "$rc" -eq 0 ] || scanner=gitleaks   # the built-in patterns do not run after a gitleaks finding or error; the run log says so
 		case $rc in
-		0) return 0 ;;
-		1) echo "secret found (value masked):"; printf '%s\n' "$out" | grep -E '^(RuleID|File|Commit):' || true; return 1 ;;
+		0) ;;   # clean: the built-in patterns still run
+		1) echo "secret found by gitleaks (value masked):"; printf '%s\n' "$out" | grep -E '^[[:space:]]*(RuleID|File|Commit):' || true; return 1 ;;
 		*) echo "scanner error: gitleaks exited $rc"; return 2 ;;
 		esac
 	fi
-	# Every commit (including secrets removed in a later commit) plus the combined diff with base: git log -p skips merge commit diffs without -m; LC_ALL=C so non-UTF-8 bytes do not make grep drop lines.
-	# One grep reads the file directly: grep -q in a pipe sends SIGPIPE upstream, which pipefail reads as no match.
+	# Every commit (including secrets removed in a later commit) plus the combined diff with base: git log -p skips merge commit diffs without -m.
 	trap 'rm -f "$log.scan"' EXIT
-	{ git log -p -m --format='commit %h' "$range" && git diff "origin/$FACTORY_BASE...HEAD"; } >"$log.scan" 2>/dev/null || { rm -f "$log.scan"; echo "scanner error: git log/diff failed"; return 2; }
-	if LC_ALL=C grep -q -a -E -i '^\+.*((api[_-]?key|secret|token|password)["'"'"' ]*[:=] *["'"'"'][A-Za-z0-9_\-]{16,}|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY)' "$log.scan"; then
-		rm -f "$log.scan"; echo "secret found (pattern match; content not recorded)"; return 1
-	fi
+	# core.quotePath=false: a non-ASCII path stays as written in the diff header, so the finding names the repository path.
+	{ git -c core.quotePath=false log -p -m --format='commit %h' "$range" && echo "commit combined-diff-with-$FACTORY_BASE" && git -c core.quotePath=false diff "origin/$FACTORY_BASE...HEAD"; } >"$log.scan" 2>/dev/null || { rm -f "$log.scan"; case $scanner in gitleaks+builtin) scanner=gitleaks ;; *) scanner=none ;; esac; echo "scanner error: git log/diff failed"; return 2; }
+	local found
+	found="$(builtin_findings "$log.scan")" || { rm -f "$log.scan"; echo "secret found by the built-in patterns (value not recorded):"; printf '%s\n' "$found"; return 1; }
 	rm -f "$log.scan"
 }
+[ "$scanner" != builtin ] || echo "warning: gitleaks is not installed; the secret scan uses only the built-in patterns"
 scan_rc=0; scan_secrets >"$log" 2>&1 || scan_rc=$?
 if [ "$scan_rc" -ne 0 ]; then
 	reason=secret; [ "$scan_rc" -ne 1 ] && reason=scanner
-	kept="$(keep_fail_log)"; log_run gate "$sha" "fail:$reason" 0 "$kept"; echo "GATE=fail:$reason (not pushed) LOG=$kept"; tail -40 "$log"; exit 1
+	kept="$(keep_fail_log)"; log_run gate "$sha" "fail:$reason" 0 "scanner=$scanner $kept"; echo "GATE=fail:$reason (not pushed) LOG=$kept"; tail -40 "$log"; exit 1
 fi
-git push -q -u origin "$branch"
+push_branch "$branch"
 post() { gh api -X POST "repos/$FACTORY_REPO/statuses/$sha" -f state="$1" -f context="$FACTORY_STATUS_CONTEXT" -f description="$2" >/dev/null; }
 post pending "verify.sh running on the machine"
 fail=""
+# origin/main's verify.sh (the commit ledger.sh runs, else origin/main as just fetched), run on this tree: bash -c sets $0 to
+# the tree's own verify.sh path, so its repo_root is this worktree. A PR that edits verify.sh does not change how it is judged.
+verify_ref="${FACTORY_LEDGER_SHA:-origin/$FACTORY_BASE}"
 {
-	echo "== tools/dev/verify.sh"
-	./tools/dev/verify.sh || fail="verify"
+	echo "== tools/dev/verify.sh (as on ${verify_ref:0:12})"
+	if verify_src="$(git show "$verify_ref:tools/dev/verify.sh")"; then
+		bash -c "$verify_src" "$REPO_ROOT/tools/dev/verify.sh" || fail="verify"
+	else echo "could not read tools/dev/verify.sh on $verify_ref"; fail="verify-source"; fi
 } >>"$log" 2>&1
 if [ -z "$fail" ]; then
-	post success "verify.sh green (3 E2E) · log $(basename "$log")"; log_run gate "$sha" pass; echo "GATE=pass LOG=$log"
+	post success "verify.sh green (3 E2E) · log $(basename "$log")"; log_run gate "$sha" pass 0 "scanner=$scanner"; echo "GATE=pass LOG=$log"
 else
-	kept="$(keep_fail_log)"; post failure "failed: $fail · log $(basename "$kept")"; log_run gate "$sha" "fail:$fail" 0 "$kept"; echo "GATE=fail:$fail LOG=$kept"; tail -40 "$log"; exit 1
+	kept="$(keep_fail_log)"; post failure "failed: $fail · log $(basename "$kept")"; log_run gate "$sha" "fail:$fail" 0 "scanner=$scanner $kept"; echo "GATE=fail:$fail LOG=$kept"; tail -40 "$log"; exit 1
 fi

@@ -1,13 +1,16 @@
 # Puff Product Factory
 
-The product development pipeline for Puff, running on this machine with the **Orca Bots** team shared by every project, plus Claude, Codex and GitHub.
+The product development pipeline for Puff, running on this machine with the **Orca Bots** team shared by every project, plus Claude, Codex and GitHub. (This is the dev line as it runs for Puff, a macOS desktop companion; the names, tools and release steps below are that project's example. Adapt them in `config.sh`, `PLAYBOOK.md` and `roles/`.)
 
 - **The bot team:** 9 bots in `~/.orca/bots/` (Monica, Richard, Gavin, Erlich, Dinesh, Gilfoyle, Big Head, Laurie, Jared). A bot's SOUL.md describes only its role; the role table is in [PLAYBOOK.md](PLAYBOOK.md) §The bot team.
 - **Specific to Puff:** the process in [PLAYBOOK.md](PLAYBOOK.md), the configuration in [config.sh](config.sh), notes for each role in [roles/](roles/).
-- **What the owner does:** discusses ideas with Monica in Orca, sets direction and goals, and answers the rare batched question. The team closes design and architecture itself. Read the digest in the pinned issue. Feedback: the `factory:feedback` label, or tell Monica.
-- **Schedule:** one automation, "<project> · Nhịp" (`orca automations list`), dispatching the rows of [stations.tsv](stations.tsv). Recreate it with `factory/bin/setup-bots.sh`.
-- **Board:** the GitHub Project "Puff · Product Factory", grouped by the **Stage** field.
-- **Gate:** `factory/bin/gate.sh` runs `tools/dev/verify.sh` on this machine and writes the commit status `factory/checks` (no GitHub Actions).
-- **Logs:** `$(git rev-parse --git-common-dir)/factory/runs.jsonl`, one line per step in the [bot run log standard](../../engine/spec/README.md) (what Bot Metrics reads); script errors in `logs/errors.log`.
-- **Language:** English for everything written to the repo or GitHub; Vietnamese only in chat with the owner (PLAYBOOK §Language).
-- **Setting up from scratch:** `gh auth refresh -s project` → `factory/bin/setup-github.sh` → `factory/bin/setup-bots.sh`.
+- **What the owner does:** discusses ideas with Monica in Orca, sets direction and goals, and approves designs in one batch (`design:ok`); after that nothing waits for the owner. Read the daily digest in the pinned issue (a read-only summary). Feedback: the `factory:feedback` label, or tell Monica.
+- **Flow (lean, 2026-12-07):** idea → design (`Size: chore|small|large`, Done when, E2E, milestone) → owner approves (`design:ok`) → ready → building → **check** (one check per PR: gate for `size:chore`, gate + VM e2e for `size:small`, gate + code read + VM e2e for `size:large`) → approved → ship (merge) → release per milestone (or a `hotfix` at once). Two failed check rounds park a PR (`factory:parked`, blocks nothing). At most `FACTORY_WIP_PRS` PRs in flight.
+- **Stations and models** ([stations.tsv](stations.tsv)): builds on Opus (`size:large`, effort medium) and Sonnet (`size:chore`/`small`); `check` (large PRs) on Fable → GPT (`gpt-6.3-astra`) → Opus and `check-small` on Sonnet → Opus, never at once (`solo.sh`, one QA guest); `ship` and `digest` are script stations with no model; release, triage, stuck report, Medic, weekly security, compass, codebase health, improvement and marketing liaison as listed there.
+- **Schedule:** one automation, "<project> · Nhịp" (`orca automations list`), dispatching the rows of [stations.tsv](stations.tsv). Its precheck `$STATE/bin/nhip.sh` runs `tick.sh` from `origin/main`. Recreate it with `factory/bin/setup-bots.sh`.
+- **Board:** the GitHub Project "Puff · Product Factory", grouped by the **Stage** field; milestones `G<n> · <slice>` with due dates (`board.py`, `eta.sh`, `stuck.sh`).
+- **Gate:** `$STATE/bin/gate.sh` (origin/main's copy, started from the PR worktree) runs origin/main's `tools/dev/verify.sh` on the PR's tree on this machine and writes the commit status `factory/checks` (no GitHub Actions). A PR touching `FACTORY_PROTECTED_PATHS` is never approved by a bot: `verdict.sh` parks it for the owner.
+- **QA guest:** a macOS 27 tart VM (`bin/vm.sh`, image prepared with `vm/build-image.sh`) where the checker runs the design's E2E steps.
+- **Logs:** `$(git rev-parse --git-common-dir)/factory/runs.jsonl`, one line per step in the [bot run log standard](../../engine/spec/README.md) (what Bot Metrics reads); script errors in `logs/errors.log`; bot outputs in the artifact store (`artifact.sh`).
+- **Language:** English for everything written to the repo or GitHub; the owner's language (`FACTORY_CHAT_LANGUAGE`) only in chat with the owner (PLAYBOOK §Language).
+- **Setting up from scratch:** `gh auth refresh -s project` → `factory/bin/setup-github.sh` → `factory/bin/setup-bots.sh`. Moving an existing board from the older review/QA flow: `factory/bin/switch-lean.sh` (dry run), then `--apply`.

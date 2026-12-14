@@ -2,7 +2,7 @@
 
 # Orca Bot Factory
 
-A bot team that builds a real product on its own: a pipeline of [Orca](https://orca.dev) bots that picks up GitHub issues, builds them, reviews, tests, and ships, with the owner only deciding design and architecture.
+A bot team that builds a real product on its own: a pipeline of [Orca](https://orca.dev) bots that picks up GitHub issues, builds them, checks each PR once, ships, and releases per milestone, with the owner only approving designs.
 
 It runs a small macOS desktop-companion app (Puff). The dev line's playbook, stations and role notes come from that project, so read them and adapt them.
 
@@ -17,16 +17,25 @@ The [Bot Metrics](https://github.com/ngoclinh93qt/orca-bot-metrics) plugin draws
 The repo has an **engine** shared by every line of work, and **lines**, each a process for one kind of work.
 `install.sh` puts one engine and one line into your repository as `factory/`.
 
-- `engine/`: "Nhịp" (`bin/tick.sh`), one Orca automation every 5 minutes that dispatches each station from
-  `stations.tsv`, with leases, model fallback when a model hits its limit, and no model tokens spent when there
-  is no work. Also run worktrees and cleanup, the run log, stage labels, and `brief.sh`, which prints only what a
-  station needs to read. `engine/RUN.md` is what a bot does in one scheduled run.
-- `lines/dev/`: the software line. Stages `idea → design → arch → ready → building → review → qa → approved →
-  merged`, its `PLAYBOOK.md` (one section per station), `stations.tsv`, `config.sh`, role notes, and the
-  bookkeeping scripts (claim, gate, verdict, ship...). Scripts keep the books, agents do the thinking.
+- `engine/`: "Nhịp" (`bin/tick.sh`, started by the launcher `bin/nhip.sh` from the newest base branch), one Orca
+  automation every 5 minutes that dispatches each station from `stations.tsv`, with leases, model fallback when a
+  model or the whole Claude account hits its limit (`claude-limited.sh`, `fable-limited.sh`, `codex-limited.sh`),
+  script stations that run no model (`script:-`), and no model tokens spent when there is no work. Also run
+  worktrees with a shared build pool (`build-slot.sh`), cleanup and the disk sweep, the run log, stage labels,
+  the artifact store (`artifact.sh`), `solo.sh` (two stations that must not run at once), `squeeze.sh` (Haiku
+  shortens long output before a bot reads it), and `brief.sh`, which prints only what a station needs to read.
+  `engine/RUN.md` is what a bot does in one scheduled run.
+- `lines/dev/`: the software line, in its lean flow: `idea → design → (owner: design:ok) → ready → building →
+  check → approved → merged`, then a release per milestone. Each design fixes a size (`size:chore|small|large`)
+  that sets the builder (Sonnet or Opus) and how deep the one check goes (gate, + E2E in a macOS QA guest,
+  + code read). At most `FACTORY_WIP_PRS` PRs in flight; two failed checks park a PR. Its `PLAYBOOK.md` (one
+  section per station), `stations.tsv`, `config.sh`, role notes, and the bookkeeping scripts (claim, gate,
+  verdict, ship, release, milestones/ETA and the stuck report...). Scripts keep the books, agents do the thinking.
   `CHANGELOG.md` and `changelog/` say why each rule exists. A marketing line is planned.
-- `bots/<name>/SOUL.md`: who each bot is (Monica navigator, Dinesh builder, Gilfoyle reviewer and security,
-  Big Head QA, Laurie shipper, Richard architect, Erlich and Gavin design, Jared liaison).
+- `bots/<name>/SOUL.md`: who each bot is (Monica navigator, Dinesh builder, Gilfoyle checker and security,
+  Big Head QA, Laurie ship, release and operations, Richard architect, Erlich and Gavin design, Jared liaison).
+  `bots/claude-settings.json`: a lean `.claude/settings.json` for each Claude bot (fewer plugins, tools and MCP
+  servers loaded into every call; see [docs/INSTALL.md](docs/INSTALL.md), step 4).
 - `skill/orca-bot-factory/`: a skill that lets your agent install, run and fix the factory, or start a new line.
 - `install.sh` and `test.sh`: install a line into a repo; run every test of every line.
 
@@ -37,7 +46,7 @@ git clone https://github.com/ngoclinh93qt/orca-bot-factory ~/orca-bot-factory
 ~/orca-bot-factory/install.sh --line dev /path/to/your-repo   # then edit factory/config.sh and stations.tsv
 cd /path/to/your-repo
 gh auth refresh -s project && factory/bin/setup-github.sh      # labels, board, digest issue
-# create the nine bots in Orca and copy their souls from bots/
+# create the nine bots in Orca, copy their souls and claude-settings.json from bots/
 factory/bin/setup-bots.sh                                      # one scheduler, every 5 minutes
 ```
 

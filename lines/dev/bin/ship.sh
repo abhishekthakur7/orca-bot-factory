@@ -2,10 +2,16 @@
 # Shipper: merges factory:approved PRs when the gate is green on that exact HEAD. Never merges any other PR.
 . "$(dirname "$0")/lib.sh"
 # jq on a PR with .labels and .comments -> the SHA in the hidden mark `<!-- factory:<station>:pass sha=<40 hex> -->` that opens
-# the last `pass` comment of the deciding station, or "" if none. A mark quoted inside another comment does not count.
-APPROVED_SHA_JQ='(if any(.labels[]; .name=="qa:skip") then "review" else "qa" end) as $st
-	| [.comments[].body | select(test("\\A<!-- factory:" + $st + ":pass[ -]"))] | last // ""
-	| [capture("\\A<!-- factory:[a-z]+:pass sha=(?<s>[0-9a-f]{40}) -->").s] | first // ""'
+# the last `pass` comment of a station, or "" if none. A mark quoted inside another comment does not count.
+# Lean flow: the last `check` pass decides. (A size:chore task needs no mark at all: the gate alone, see below.)
+# Before the lean flow: a `qa:skip` PR is decided by review alone; any other PR needs review AND QA to have passed the SAME
+# commit. If the SHAs differ (or a mark is missing) the result is "" and the PR goes back to check.
+LAST_PASS_JQ='def last_pass($st): [.comments[].body | select(test("\\A<!-- factory:" + $st + ":pass[ -]"))] | last // ""
+	| [capture("\\A<!-- factory:[a-z]+:pass sha=(?<s>[0-9a-f]{40}) -->").s] | first // "";'
+APPROVED_SHA_JQ="$LAST_PASS_JQ"'
+	if last_pass("check") != "" then last_pass("check")
+	elif any(.labels[]; .name=="qa:skip") then last_pass("review")
+	else last_pass("qa") as $q | if $q != "" and $q == last_pass("review") then $q else "" end end'
 # A new HEAD that adds only clean main merges on top of the approved commit → the PR's own change is the same, keep the approval
 # (owner's call on 30/11: 13 PRs had to go through review/QA again only because of a main merge). Conditions, any miss voids it:
 #   - the approved commit is an ancestor of HEAD;
@@ -35,16 +41,19 @@ for pr in $(gh pr list -R "$FACTORY_REPO" --state open --label factory:approved 
 	sha="$(gh pr view "$pr" -R "$FACTORY_REPO" --json headRefOid --jq .headRefOid)"
 	# Approved SHA = the SHA in the last `pass` verdict of the deciding station (QA; review for a `qa:skip` PR).
 	appr="$(gh pr view "$pr" -R "$FACTORY_REPO" --json labels,comments --jq "$APPROVED_SHA_JQ" || true)"
+	# A chore (size set at design, read from the issue, not from the PR's own labels) is checked by the gate alone.
+	issue="$(issue_of_pr "$pr" 2>/dev/null || true)"
+	if [ -n "$issue" ] && [ "$(size_of issue "$issue" 2>/dev/null || true)" = chore ]; then appr="$sha"; fi
 	if [ "$appr" != "$sha" ] && carried "$pr" "$appr" "$sha"; then
 		gh pr comment "$pr" -R "$FACTORY_REPO" --body "HEAD ${sha:0:12} is the approved commit ${appr:0:12} plus clean merges of \`$FACTORY_BASE\` only (merged by git, no hand edits): the approval stands; only the gate must be green on this HEAD." >/dev/null
 		log_run shipper "pr#$pr" "carried" 0 "approved ${appr:0:12} → HEAD ${sha:0:12} (clean merge of $FACTORY_BASE)"
 		appr="$sha"
 	fi
 	if [ "$appr" != "$sha" ]; then
-		# Not counted as a `changes` round: the PR just goes back to review to approve this HEAD.
-		set_stage pr "$pr" review; issue="$(issue_of_pr "$pr")"; [ -z "$issue" ] || set_stage issue "$issue" review
+		# Not counted as a `changes` round: the PR just goes back to check to approve this HEAD.
+		set_stage pr "$pr" check; [ -z "$issue" ] || set_stage issue "$issue" check
 		shown="${appr:0:12}"
-		gh pr comment "$pr" -R "$FACTORY_REPO" --body "→ **review**: current HEAD ${sha:0:12} differs from the approved commit ${shown:-(no SHA found in the verdict)}; not merged, this HEAD needs review/QA again." >/dev/null
+		gh pr comment "$pr" -R "$FACTORY_REPO" --body "→ **check**: current HEAD ${sha:0:12} differs from the approved commit ${shown:-(no SHA found in the verdict)}; not merged, this HEAD needs a check again." >/dev/null
 		log_run shipper "pr#$pr" "blocked:unapproved-head" 0 "HEAD ${sha:0:12} != approved ${appr:-none}"; echo "PR=$pr BLOCKED head not approved"; continue
 	fi
 	if [ "$(head_status "$sha")" != success ]; then
@@ -54,8 +63,8 @@ for pr in $(gh pr list -R "$FACTORY_REPO" --state open --label factory:approved 
 	if gh pr merge "$pr" -R "$FACTORY_REPO" --squash --delete-branch --match-head-commit "$sha" >/dev/null 2>&1; then
 		log_run shipper "pr#$pr" merged; echo "PR=$pr MERGED"
 	elif now_sha="$(gh pr view "$pr" -R "$FACTORY_REPO" --json headRefOid --jq .headRefOid)" && [ "$now_sha" != "$sha" ]; then
-		set_stage pr "$pr" review
-		gh pr comment "$pr" -R "$FACTORY_REPO" --body "→ **review**: HEAD changed from ${sha:0:12} to ${now_sha:0:12} after passing the gate; not merged, the new HEAD needs another look." >/dev/null
+		set_stage pr "$pr" check
+		gh pr comment "$pr" -R "$FACTORY_REPO" --body "→ **check**: HEAD changed from ${sha:0:12} to ${now_sha:0:12} after passing the gate; not merged, the new HEAD needs another look." >/dev/null
 		log_run shipper "pr#$pr" "blocked:head-changed"; echo "PR=$pr BLOCKED head changed"
 	else
 		set_stage pr "$pr" needs-human; log_run shipper "pr#$pr" "blocked:merge"; echo "PR=$pr BLOCKED merge (conflict?)"

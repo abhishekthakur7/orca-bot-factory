@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installs the factory engine and one line into a git repository, as <repo>/factory/.
 #   install.sh [--line <name>] [--force] <path to your repo>
-# Code (factory/bin, factory/tests, factory/RUN.md) is always replaced by this version.
+# Code (factory/bin, factory/tests, factory/vm, factory/spec, factory/RUN.md) is always replaced by this version.
 # The line's own files (config.sh, stations.tsv, PLAYBOOK.md, roles/, brief.tsv, RUN-line.md...) are copied only when
 # missing, so your edits survive an update; --force replaces them too, except config.sh, which is never overwritten.
 # A fresh config.sh gets FACTORY_REPO, FACTORY_OWNER, FACTORY_BASE and FACTORY_MAIN_CHECKOUT filled in from the repo.
@@ -26,19 +26,22 @@ f="$dest/factory"
 mkdir -p "$f/bin" "$f/tests"
 
 # 1. Code: engine first, then the line (a line may replace an engine script on purpose).
-cp "$here"/engine/bin/*.sh "$f/bin/"
-[ ! -d "$src/bin" ] || cp "$src"/bin/*.sh "$f/bin/"
+# bin/ and tests/ hold scripts (.sh, .py, .swift) and test fixtures (tests/fixtures/).
+cp -R "$here"/engine/bin/. "$f/bin/"
+[ ! -d "$src/bin" ] || cp -R "$src"/bin/. "$f/bin/"
 chmod +x "$f"/bin/*.sh
 cp "$here/engine/RUN.md" "$f/RUN.md"
 mkdir -p "$f/spec" && cp "$here"/engine/spec/* "$f/spec/"
-cp "$here"/engine/tests/*.sh "$f/tests/" 2>/dev/null || true
-[ ! -d "$src/tests" ] || cp "$src"/tests/*.sh "$f/tests/"
+[ ! -d "$here/engine/tests" ] || cp -R "$here"/engine/tests/. "$f/tests/"
+[ ! -d "$src/tests" ] || cp -R "$src"/tests/. "$f/tests/"
+# A line's vm/ (the dev line's QA guest image tools) is code too.
+[ ! -d "$src/vm" ] || { rm -rf "$f/vm"; cp -R "$src/vm" "$f/vm"; }
 
 # 2. The line's own files.
 fresh_config=0
 for item in "$src"/*; do
 	name="$(basename "$item")"
-	case "$name" in bin | tests) continue ;; esac
+	case "$name" in bin | tests | vm) continue ;; esac
 	if [ "$name" = config.sh ]; then
 		[ -e "$f/config.sh" ] || { cp "$item" "$f/config.sh"; fresh_config=1; }
 		continue

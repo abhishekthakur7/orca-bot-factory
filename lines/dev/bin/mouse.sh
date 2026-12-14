@@ -16,7 +16,7 @@ claim)
 	[ -n "$pr" ] || die "missing PR number"
 	if ! mkdir "$lock" 2>/dev/null; then
 		owner="$(cat "$lock/owner" 2>/dev/null || echo '?')"
-		die "another run holds the mouse ($owner); this run does the background part only. If that run has fully stopped, release the lock with: factory/bin/mouse.sh release ${owner%% *}"
+		die "another run holds the mouse ($owner); this run does the background part only. If that run has fully stopped, release the lock with: $STATE_DIR/bin/mouse.sh release ${owner%% *}"
 	fi
 	echo "pr#$pr $(now)" > "$lock/owner"
 	ok="$(gh pr view "$pr" -R "$FACTORY_REPO" --json state,labels --jq "(.state==\"OPEN\") and $MOUSE_READY")" || ok=false
@@ -29,6 +29,8 @@ claim)
 		rm -rf "$lock"
 		die "could not confirm removing qa:mouse-ok on PR #$pr (label withdrawn or GitHub error); this run will not use the mouse"
 	fi
+	# This PR's loan is in use until QA's verdict (verdict.sh removes the mark), also after release (qa_may_keep in lib.sh, #159).
+	mkdir -p "$STATE_DIR/qa" && : >"$STATE_DIR/qa/mouse-used-$pr"
 	log_run qa-mouse "pr#$pr" claimed
 	echo "MOUSE=pr#$pr" ;;
 release)

@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # The lease of a run dispatched by Nhịp (#118, $STATE/nhip/<key>.lease; key is the first column of factory/stations.tsv).
 # <lease> is the value of the prompt's "Lease: <key>:<at>" line; <at> is the lease file's `at` field, unique per run.
-#   lease.sh start <lease>   called by bot-workspace.sh in RUN.md step 1: marks `started` so tick.sh knows the run began.
+#   lease.sh start <lease>   called by bot-workspace.sh in RUN.md step 1: marks `started` so tick.sh knows the run began, and logs
+#                            `lease-started` with the seconds from dispatch to start (#243 part 2: measures that gap).
 #   lease.sh done <lease>    RUN.md step 5, even on NO_REPLY or a failed run: releases the lease so the next tick can dispatch this station.
+#                            The fast path only: once the run is over, tick.sh also releases a lease the run left (#243).
 # No lease, or the lease belongs to another run (<at> differs: this run was released for passing its TTL or running out of limit
 # and the station dispatched a new run): do nothing.
 . "$(dirname "$0")/lib.sh"
@@ -13,7 +15,8 @@ f="$STATE_DIR/nhip/$key.lease"
 [ -f "$f" ] || exit 0
 [ "$(jq -r '.at' "$f" 2>/dev/null || true)" = "$at" ] || exit 0
 case "$cmd" in
-start) jq -c --arg t "$(now)" '.started = $t' "$f" >"$f.tmp.$$" && mv "$f.tmp.$$" "$f" ;;
+start) jq -c --arg t "$(now)" '.started = $t' "$f" >"$f.tmp.$$" && mv "$f.tmp.$$" "$f" &&
+	log_run nhip "$key" lease-started 0 "+$(($(date +%s) - at))s after dispatch" ;;
 done) rm -f "$f" ;;
 *) die "command must be start or done" ;;
 esac

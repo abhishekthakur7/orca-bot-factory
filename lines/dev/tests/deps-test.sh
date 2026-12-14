@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests deps_open and ready_issues (lib.sh) with a fake gh. Run when dependency handling in claim.sh/has-work.sh changes: bash factory/tests/deps-test.sh
 set -uo pipefail
+export FACTORY_LEDGER_DIRECT=1 # test this copy of factory/bin, not origin/main (ledger.sh, #195)
 src="$(cd "$(dirname "$0")/.." && pwd -P)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 git init -q "$tmp/repo" && cp -R "$src" "$tmp/repo/factory"
