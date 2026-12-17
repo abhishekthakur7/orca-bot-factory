@@ -23,7 +23,8 @@ The repo has an **engine** shared by every line of work, and **lines**, each a p
   script stations that run no model (`script:-`), and no model tokens spent when there is no work. Also run
   worktrees with a shared build pool (`build-slot.sh`), cleanup and the disk sweep, the run log, stage labels,
   the artifact store (`artifact.sh`), `solo.sh` (two stations that must not run at once), `squeeze.sh` (Haiku
-  shortens long output before a bot reads it), and `brief.sh`, which prints only what a station needs to read.
+  shortens long output before a bot reads it), `brief.sh`, which prints only what a station needs to read, and `handoff.sh`, which lets a run that resumes after a long
+  pause stop and leave a note for a fresh run (off by default).
   `engine/RUN.md` is what a bot does in one scheduled run.
 - `lines/dev/`: the software line, in its lean flow: `idea → design → (owner: design:ok) → ready → building →
   check → approved → merged`, then a release per milestone. Each design fixes a size (`size:chore|small|large`)
@@ -104,7 +105,7 @@ Proposals open for discussion. Comment on the issue before starting a PR.
 - [ ] [Make the hard rules hard with branch protection](https://github.com/ngoclinh93qt/orca-bot-factory/issues/2)
 - [ ] [A weekly token budget per station](https://github.com/ngoclinh93qt/orca-bot-factory/issues/3)
 - [ ] [Builders push checkpoints during long builds](https://github.com/ngoclinh93qt/orca-bot-factory/issues/4)
-- [ ] [Hand off instead of resuming after a long pause](https://github.com/ngoclinh93qt/orca-bot-factory/issues/5)
+- [x] [Hand off instead of resuming after a long pause](https://github.com/ngoclinh93qt/orca-bot-factory/issues/5)
 - [ ] [Run a station as a Claude Code Projects thread (spike)](https://github.com/ngoclinh93qt/orca-bot-factory/issues/6)
 
 ## License
