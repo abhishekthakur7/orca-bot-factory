@@ -1,0 +1,481 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Bot Factory · Team</title>
+<style>
+  /* The same console look as Bot Metrics: dark by default, light when Orca puts the light class on <html>. */
+  :root {
+    --bg: #131722; --pn: #181d2a; --pn2: #1e2434; --row: #232b3f; --line: #283047; --line2: #323b56;
+    --tx: #d6dae4; --tx2: #aab1c2; --mu: #737b90;
+    --yel: #f2c94c; --tea: #3dd6c6; --grn: #4ade80; --pnk: #e86bd6; --org: #f08a4b; --blu: #5b8cff; --red: #ef5b5b; --vio: #a78bfa;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  html.light {
+    --bg: #f4f5f8; --pn: #ffffff; --pn2: #f7f8fb; --row: #eef1f7; --line: #e1e4ec; --line2: #d3d8e3;
+    --tx: #1b2030; --tx2: #3f4659; --mu: #747b8e;
+    --yel: #a8770a; --tea: #0d968a; --grn: #15924d; --pnk: #b2389f; --org: #c75c1c; --blu: #2f63d6; --red: #cf3b3b; --vio: #6b4fd1;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--tx); }
+  body { font: 13px/1.45 var(--sans); -webkit-font-smoothing: antialiased; display: flex; flex-direction: column; }
+  button, select, input { font: inherit; color: inherit; }
+  .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .mu { color: var(--mu); }
+  .bar { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .title { font-weight: 650; font-size: 15px; letter-spacing: -0.01em; }
+  .title small { font-weight: 500; color: var(--mu); font-size: 12px; margin-left: 6px; }
+  .sp { flex: 1; }
+  select, input[type=text] { background: var(--pn); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; outline: none; }
+  select:focus, input[type=text]:focus { border-color: var(--blu); }
+  .btn { border: 1px solid var(--line); background: var(--pn); border-radius: 8px; padding: 5px 11px; cursor: pointer; color: var(--tx2); }
+  .btn:hover { color: var(--tx); border-color: var(--line2); }
+  .btn.pri { background: var(--blu); border-color: var(--blu); color: #fff; font-weight: 600; }
+  .btn.pri:hover { filter: brightness(1.08); }
+  .btn:disabled { opacity: 0.45; cursor: default; filter: none; }
+  .btn.sm { padding: 2px 8px; font-size: 12px; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; border: 1px solid var(--line); color: var(--tx2); background: var(--pn); }
+  .pill i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .pill.warn { color: var(--org); border-color: color-mix(in srgb, var(--org) 40%, transparent); }
+  .pill.ok { color: var(--grn); border-color: color-mix(in srgb, var(--grn) 40%, transparent); }
+  .pill.bad { color: var(--red); border-color: color-mix(in srgb, var(--red) 40%, transparent); }
+  .scroll { flex: 1; overflow: auto; padding: 14px 16px 24px; }
+  .msg { padding: 28px; text-align: center; color: var(--mu); }
+  .msg b { display: block; color: var(--tx); font-size: 14px; margin-bottom: 6px; }
+  .err { margin: 0 0 12px; padding: 8px 12px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--red) 45%, transparent); color: var(--red); background: color-mix(in srgb, var(--red) 8%, transparent); white-space: pre-wrap; }
+
+  /* summary strip */
+  .stats { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .stat { background: var(--pn); border: 1px solid var(--line); border-radius: 10px; padding: 7px 12px; min-width: 96px; }
+  .stat b { display: block; font-size: 18px; font-weight: 650; letter-spacing: -0.02em; }
+  .stat span { font-size: 11.5px; color: var(--mu); }
+
+  /* the board: one row per bot, one column per stage */
+  .board { display: grid; grid-template-columns: 188px repeat(var(--n), minmax(170px, 1fr)); gap: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--pn); min-width: 1040px; }
+  .hd { padding: 9px 12px; font-size: 11.5px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.06em; color: var(--mu); border-bottom: 1px solid var(--line); background: var(--pn2); display: flex; align-items: center; gap: 7px; }
+  .hd i { width: 8px; height: 8px; border-radius: 2px; background: var(--c); }
+  .hd small { margin-left: auto; font-weight: 500; letter-spacing: 0; text-transform: none; }
+  .who { padding: 10px 12px; border-bottom: 1px solid var(--line); display: flex; gap: 10px; align-items: flex-start; cursor: default; }
+  .who img, .who .ini { width: 38px; height: 38px; border-radius: 10px; flex: none; }
+  .who .ini { display: grid; place-items: center; background: var(--row); font-weight: 700; color: var(--tx2); }
+  .who b { display: block; font-size: 13.5px; }
+  .who .role { font-size: 11.5px; color: var(--mu); line-height: 1.3; }
+  .who .st { margin-top: 4px; }
+  .cell { padding: 8px; border-bottom: 1px solid var(--line); border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; min-height: 64px; }
+  .row-idle .who, .row-idle .cell { background: color-mix(in srgb, var(--bg) 35%, transparent); }
+  .row-idle .who b { color: var(--tx2); }
+  .focus .who, .focus .cell { background: color-mix(in srgb, var(--blu) 10%, transparent); }
+  .focus .who { box-shadow: inset 3px 0 0 var(--blu); }
+  .board > :nth-last-child(-n + 6) { border-bottom: 0; }
+
+  /* a station tile */
+  .tile { border: 1px solid var(--line); border-left: 3px solid var(--c); border-radius: 8px; background: var(--pn2); padding: 7px 9px; cursor: pointer; text-align: left; width: 100%; }
+  .tile:hover { border-color: var(--line2); border-left-color: var(--c); background: var(--row); }
+  .tile.sel { outline: 2px solid var(--blu); outline-offset: 1px; }
+  .tile .nm { font-weight: 600; font-size: 12.5px; display: flex; gap: 6px; align-items: baseline; }
+  .tile .nm .k { font-family: var(--mono); font-size: 10.5px; color: var(--mu); font-weight: 400; margin-left: auto; }
+  .tile .when { font-size: 11.5px; color: var(--tx2); margin-top: 2px; display: flex; gap: 6px; align-items: center; }
+  .tile .when svg { width: 11px; height: 11px; flex: none; color: var(--mu); }
+  .chain { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; margin-top: 5px; }
+  .m { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: color-mix(in srgb, var(--mc) 16%, transparent); color: var(--mc); border: 1px solid color-mix(in srgb, var(--mc) 35%, transparent); font-weight: 600; }
+  .chain .ar { color: var(--mu); font-size: 10px; }
+  .eff { font-size: 10.5px; color: var(--mu); margin-left: 2px; }
+  .tile.bad { border-color: color-mix(in srgb, var(--red) 55%, transparent); }
+
+  /* the day strip: when the scheduled (not every-few-minutes) stations fire */
+  .sec { margin-top: 16px; background: var(--pn); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .sec > header { padding: 9px 12px; border-bottom: 1px solid var(--line); background: var(--pn2); font-weight: 650; font-size: 12.5px; display: flex; gap: 8px; align-items: center; }
+  .sec > header span { font-weight: 400; color: var(--mu); font-size: 11.5px; }
+  .day { padding: 10px 12px 12px; }
+  .dl { display: grid; grid-template-columns: 170px 1fr; align-items: center; height: 22px; }
+  .dl .n { font-size: 12px; color: var(--tx2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 8px; cursor: pointer; }
+  .dl .t { position: relative; height: 100%; border-left: 1px solid var(--line); }
+  .dl .t::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px dashed var(--line); }
+  .dot { position: absolute; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--c); z-index: 1; }
+  .band { position: absolute; top: 50%; height: 6px; margin-top: -3px; border-radius: 3px; background: color-mix(in srgb, var(--c) 45%, transparent); z-index: 1; }
+  .hours { display: grid; grid-template-columns: 170px 1fr; font-size: 10.5px; color: var(--mu); }
+  .hours div { display: flex; justify-content: space-between; }
+
+  /* safety limits */
+  .lim { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0; }
+  .lim div { padding: 8px 12px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .lim b { display: block; font-family: var(--mono); font-size: 11px; color: var(--mu); font-weight: 500; }
+  .lim span { font-family: var(--mono); font-size: 12.5px; }
+
+  /* the editor drawer */
+  .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(440px, 100vw); background: var(--pn); border-left: 1px solid var(--line2); box-shadow: -18px 0 40px rgba(0, 0, 0, 0.28); display: flex; flex-direction: column; transform: translateX(105%); transition: transform 0.18s ease; z-index: 5; }
+  .drawer.open { transform: none; }
+  .drawer header { padding: 12px 14px; border-bottom: 1px solid var(--line); display: flex; gap: 10px; align-items: center; }
+  .drawer header img, .drawer header .ini { width: 32px; height: 32px; border-radius: 8px; }
+  .drawer header .ini { display: grid; place-items: center; background: var(--row); font-weight: 700; }
+  .drawer .body { flex: 1; overflow: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 14px; }
+  .f > label { display: block; font-size: 11.5px; font-weight: 650; color: var(--tx2); margin-bottom: 5px; text-transform: uppercase; letter-spacing: 0.05em; }
+  .f .hint { font-size: 11.5px; color: var(--mu); margin-top: 4px; }
+  .f input[type=text] { width: 100%; font-family: var(--mono); }
+  .presets { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+  .link { display: grid; grid-template-columns: 22px 104px 1fr auto; gap: 6px; align-items: center; margin-bottom: 6px; }
+  .link .no { font-size: 11px; color: var(--mu); text-align: center; }
+  .link .ops { display: flex; gap: 2px; }
+  .ro { font-size: 12px; color: var(--tx2); background: var(--pn2); border: 1px dashed var(--line2); border-radius: 8px; padding: 7px 9px; }
+  .diff { font-family: var(--mono); font-size: 11.5px; border: 1px solid var(--line); border-radius: 8px; overflow: auto; }
+  .diff div { padding: 3px 8px; white-space: pre; }
+  .diff .del { background: color-mix(in srgb, var(--red) 12%, transparent); color: var(--red); }
+  .diff .add { background: color-mix(in srgb, var(--grn) 12%, transparent); color: var(--grn); }
+  .probs { color: var(--red); font-size: 12px; white-space: pre-wrap; }
+  .done { color: var(--grn); font-size: 12px; }
+  .drawer footer { padding: 10px 14px; border-top: 1px solid var(--line); display: flex; gap: 8px; align-items: center; }
+  .note { font-size: 11.5px; color: var(--mu); }
+</style>
+</head>
+<body>
+<div class="bar">
+  <div class="title">Team <small>Bot Factory</small></div>
+  <select id="repo" title="Repository"></select>
+  <span id="pills"></span>
+  <span class="sp"></span>
+  <button class="btn" id="reload" title="Read stations.tsv again">Reload</button>
+</div>
+<div class="scroll" id="main"><div class="msg">Reading the team…</div></div>
+<aside class="drawer" id="drawer"></aside>
+<script>
+  // Bot Factory's Team view. Talks only to this plugin's worker: repos.list, team.get, team.station, team.focus.
+  // It changes one station's schedule, model chain, effort or precheck in factory/stations.tsv, after showing the diff.
+  const $ = (id) => document.getElementById(id)
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+  const STAGEC = { Plan: 'var(--vio)', Build: 'var(--blu)', Check: 'var(--yel)', Ship: 'var(--grn)', Ops: 'var(--tea)' }
+  const MODELC = { opus: 'var(--org)', sonnet: 'var(--blu)', haiku: 'var(--tea)', fable: 'var(--pnk)', codex: 'var(--grn)', script: 'var(--mu)' }
+  const MODELN = { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku', fable: 'Fable', codex: 'GPT', script: 'script' }
+  const STAGE_NOTE = { Plan: 'shape issues', Build: 'ready → PR', Check: 'one check per PR', Ship: 'merge · release', Ops: 'scheduled jobs' }
+  const CLOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>'
+  const PRESETS = [['every 5 min', '*/5 * * * *'], ['hourly 8–23h', '20 8-23 * * *'], ['daily 9:00', '0 9 * * *'], ['9:00 + 17:00', '0 9,17 * * *'], ['Mon 9:00', '0 9 * * 1'], ['Fri 18:00', '0 18 * * 5']]
+
+  const S = { repos: [], repo: '', view: null, err: '', focus: '', edit: null }
+  // Bot Metrics names a bot by its folder ("big-head", "gilfoyle (Ubuntu)"); the team by its name ("Big Head").
+  const botKey = (s) => String(s || '').replace(/\(.*\)/, '').toLowerCase().replace(/[^a-z0-9]/g, '')
+  const same = (a, b) => botKey(a) !== '' && botKey(a) === botKey(b)
+
+  function call(name, input, timeoutMs) {
+    const o = window.orca
+    if (!o) return Promise.reject(new Error('Not running inside Orca.'))
+    return o.plugin && o.plugin.request ? o.plugin.request(name, input, { timeoutMs }) : o.host.call('plugin.request', { name, input, timeoutMs }).then((r) => r.output)
+  }
+  const errText = (e) => (e && (e.code ? e.code + ': ' : '') + (e.message || e)) || 'That did not work.'
+
+  async function load(repo) {
+    S.err = ''
+    try {
+      S.view = await call('team.get', repo ? { repo } : {}, 60000)
+      if (S.view) S.repo = S.view.repo.path
+    } catch (e) {
+      S.err = errText(e)
+      S.view = null
+    }
+    render()
+  }
+
+  // ---------- small pieces ----------
+  const ini = (n) => n.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase()
+  const face = (b) => (b.avatar ? `<img src="${b.avatar}" alt="">` : `<span class="ini">${esc(ini(b.name))}</span>`)
+  const chip = (l) => `<span class="m" style="--mc:${MODELC[l.label] || 'var(--mu)'}" title="${esc(l.label + ':' + l.model)}">${esc(MODELN[l.label] || l.label)}</span>`
+  function chainHtml(st) {
+    if (st.script) return `<span class="m" style="--mc:var(--mu)" title="no model: runs ${esc(st.task)}">script · no tokens</span>`
+    if (!st.chain.length) return `<span class="m" style="--mc:var(--red)">${esc(st.chainText)}</span>`
+    return st.chain.map(chip).join('<span class="ar">→</span>') + (st.effort && st.effort !== '-' ? `<span class="eff">${esc(st.effort)}</span>` : '')
+  }
+  function soulPill(b) {
+    if (!b.home) return '<span class="pill bad"><i></i>not in Orca</span>'
+    return b.soul === 'factory' ? '' : '<span class="pill warn"><i></i>needs factory soul</span>'
+  }
+  function badRows() {
+    const bad = new Set()
+    for (const p of (S.view && S.view.problems) || []) { const m = /^line (\d+):/.exec(p); if (m) bad.add(Number(m[1])) }
+    return bad
+  }
+  function tile(st, bad) {
+    const sel = S.edit && S.edit.key === st.key ? ' sel' : ''
+    return `<button class="tile${sel}${bad.has(st.line) ? ' bad' : ''}" style="--c:${STAGEC[st.stage]}" data-act="edit" data-key="${esc(st.key)}" title="Edit ${esc(st.name)}">
+      <div class="nm">${esc(st.name)}<span class="k">${esc(st.key)}</span></div>
+      <div class="when">${CLOCK}${esc(st.when)}${st.precheck !== '-' ? ' · <span class="mu">when there is work</span>' : ''}</div>
+      <div class="chain">${chainHtml(st)}</div></button>`
+  }
+
+  // ---------- the page ----------
+  function pills() {
+    const v = S.view
+    if (!v) return ''
+    const r = v.repo
+    const out = []
+    if (r.uncommitted || r.notPushed) out.push(`<span class="pill warn" title="Runs read factory/ from origin/${esc(r.base || 'main')}"><i></i>${r.uncommitted ? 'edits not committed' : 'not on origin/' + esc(r.base || 'main') + ' yet'}</span>`)
+    else out.push(`<span class="pill ok"><i></i>same as origin/${esc(r.base || 'main')}</span>`)
+    if (v.problems.length) out.push(`<span class="pill bad" title="${esc(v.problems.join('\n'))}"><i></i>${v.problems.length} problem${v.problems.length > 1 ? 's' : ''} in stations.tsv</span>`)
+    return out.join(' ')
+  }
+
+  function board(v) {
+    const bad = badRows()
+    const stages = v.stages
+    const head = `<div class="hd">Bot</div>` + stages.map((s) => {
+      const n = v.bots.reduce((a, b) => a + b.rows.filter((r) => r.stage === s).length, 0) + v.orphans.filter((r) => r.stage === s).length
+      return `<div class="hd" style="--c:${STAGEC[s]}"><i></i>${s}<small>${esc(STAGE_NOTE[s] || '')} · ${n}</small></div>`
+    }).join('')
+    const bots = v.bots.slice().sort((a, b) => (b.rows.length ? 1 : 0) - (a.rows.length ? 1 : 0))
+    const rows = bots.map((b) => {
+      const cls = (b.rows.length ? '' : ' row-idle') + (S.focus && same(S.focus, b.name) ? ' focus' : '')
+      return `<div class="who${cls}" data-bot="${esc(b.name)}" title="${esc(b.purpose)}">${face(b)}<div><b>${esc(b.name)}</b><div class="role">${esc(b.role)}${b.rows.length ? '' : ' · no station on this line'}</div><div class="st">${soulPill(b)}</div></div></div>` +
+        stages.map((s) => `<div class="cell${cls}">${b.rows.filter((r) => r.stage === s).map((r) => tile(r, bad)).join('')}</div>`).join('')
+    })
+    if (v.orphans.length)
+      rows.push(`<div class="who"><span class="ini">?</span><div><b>Not in the team</b><div class="role">a bot name bots/team.json does not have</div></div></div>` +
+        stages.map((s) => `<div class="cell">${v.orphans.filter((r) => r.stage === s).map((r) => tile(r, bad)).join('')}</div>`).join(''))
+    return `<div class="board" style="--n:${stages.length}">${head}${rows.join('')}</div>`
+  }
+
+  // Each scheduled station's firings over one day (every-few-minutes stations draw as a band over their hours).
+  function fires(cron) {
+    const f = cron.trim().split(/\s+/)
+    if (f.length !== 5) return null
+    const [m, h, dom, mon, dow] = f
+    const list = (x, max) => {
+      if (x === '*') return Array.from({ length: max }, (_, i) => i)
+      const out = []
+      for (const part of x.split(',')) {
+        const st = /^(\*|\d+-\d+)\/(\d+)$/.exec(part)
+        const rg = /^(\d+)-(\d+)$/.exec(part)
+        if (st) { const [a, b] = st[1] === '*' ? [0, max - 1] : st[1].split('-').map(Number); for (let i = a; i <= b; i += Number(st[2])) out.push(i) }
+        else if (rg) for (let i = Number(rg[1]); i <= Number(rg[2]); i++) out.push(i)
+        else if (/^\d+$/.test(part)) out.push(Number(part))
+        else return null
+      }
+      return out
+    }
+    const mins = list(m, 60), hours = list(h, 24)
+    if (!mins || !hours) return null
+    return { dense: mins.length > 2, mins, hours, days: dow === '*' && dom === '*' && mon === '*' ? 'daily' : dow !== '*' ? dow : 'some days' }
+  }
+  function dayStrip(v) {
+    const all = v.bots.flatMap((b) => b.rows).concat(v.orphans)
+    const parsed = all.map((st) => ({ st, f: fires(st.cron) })).filter((x) => x.f)
+    // Stations that run every few minutes all day would only draw full bars: they are counted in the header instead.
+    const always = parsed.filter((x) => x.f.dense && x.f.hours.length === 24 && x.f.days === 'daily')
+    const lines = parsed.filter((x) => !always.includes(x))
+    lines.sort((a, b) => (a.f.dense === b.f.dense ? a.f.hours[0] * 60 + a.f.mins[0] - (b.f.hours[0] * 60 + b.f.mins[0]) : a.f.dense ? -1 : 1))
+    const x = (h, m) => ((h * 60 + m) / 1440) * 100
+    const body = lines.map(({ st, f }) => {
+      let marks = ''
+      if (f.dense) {
+        // contiguous hour runs as bands
+        let start = null
+        const hs = f.hours.concat([99])
+        for (let i = 0; i < hs.length; i++) {
+          if (start === null) start = hs[i]
+          if (hs[i + 1] !== hs[i] + 1) { if (hs[i] !== 99) marks += `<i class="band" style="--c:${STAGEC[st.stage]};left:${x(start, 0)}%;width:${x(hs[i] + 1, 0) - x(start, 0)}%"></i>`; start = null }
+        }
+      } else for (const h of f.hours) for (const m of f.mins) marks += `<i class="dot" style="--c:${STAGEC[st.stage]};left:${x(h, m)}%" title="${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}"></i>`
+      const days = f.days === 'daily' ? '' : ` <span class="mu">(${esc(st.when.replace(/^.*?(Mon|Tue|Wed|Thu|Fri|Sat|Sun).*$/, '$1'))})</span>`
+      return `<div class="dl"><span class="n" data-act="edit" data-key="${esc(st.key)}" title="${esc(st.when)}">${esc(st.name)}${days}</span><div class="t">${marks}</div></div>`
+    }).join('')
+    const hrs = `<div class="hours"><span></span><div>${[0, 3, 6, 9, 12, 15, 18, 21, 24].map((h) => `<span>${h}h</span>`).join('')}</div></div>`
+    return `<section class="sec"><header>The day <span>when each scheduled station may start (${esc(tz())})${always.length ? `; ${always.length} more run every few minutes all day` : ''}; a precheck still skips a slot with no work</span></header><div class="day">${body}${hrs}</div></section>`
+  }
+  const tz = () => ((S.view.limits.find((l) => l.key === 'FACTORY_TZ') || {}).value || 'factory time zone')
+
+  function limits(v) {
+    const ro = v.limits.filter((l) => l.key !== 'FACTORY_TZ')
+    if (!ro.length) return ''
+    return `<section class="sec"><header>Safety limits <span>read-only here: only the owner changes them, in factory/config.sh</span></header><div class="lim">${ro.map((l) => `<div><b>${esc(l.key)}</b><span>${esc(l.value)}</span></div>`).join('')}</div></section>`
+  }
+
+  function render() {
+    const sel = $('repo')
+    const opts = S.repos.slice()
+    if (S.repo && !opts.some((r) => r.path === S.repo)) opts.push({ name: S.repo.split('/').pop(), path: S.repo })
+    sel.innerHTML = (S.repo ? '' : '<option value="">Choose a repository</option>') + opts.map((r) => `<option value="${esc(r.path)}" ${r.path === S.repo ? 'selected' : ''}>${esc(r.name)}</option>`).join('')
+    $('pills').innerHTML = pills()
+    const v = S.view
+    let html = S.err ? `<div class="err">${esc(S.err)}</div>` : ''
+    if (!v) {
+      html += `<div class="msg"><b>No factory to show yet</b>Pick a repository where Bot Factory installed factory/ (the Bot Factory panel, step 2).</div>`
+      $('main').innerHTML = html
+      return
+    }
+    const st = v.bots.flatMap((b) => b.rows).concat(v.orphans)
+    const working = v.bots.filter((b) => b.rows.length).length
+    const scripts = st.filter((s) => s.script).length
+    const inOrca = v.bots.filter((b) => b.home).length
+    html += `<div class="stats">
+      <div class="stat"><b>${v.bots.length}</b><span>bots · ${working} with stations</span></div>
+      <div class="stat"><b>${st.length}</b><span>stations · ${scripts} scripts</span></div>
+      <div class="stat"><b>${st.filter((s) => /^\*\/\d+ /.test(s.cron)).length}</b><span>every few minutes</span></div>
+      <div class="stat"><b>${inOrca}/${v.bots.length}</b><span>bots in Orca</span></div>
+    </div>${board(v)}${dayStrip(v)}${limits(v)}`
+    $('main').innerHTML = html
+    drawer()
+    if (S.scrollTo) {
+      const el = [...document.querySelectorAll('.who[data-bot]')].find((x) => same(x.dataset.bot, S.scrollTo))
+      if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      S.scrollTo = ''
+    }
+  }
+
+  // ---------- editing one station ----------
+  function station(key) {
+    const v = S.view
+    return v && v.bots.flatMap((b) => b.rows).concat(v.orphans).find((s) => s.key === key)
+  }
+  function openEdit(key) {
+    const st = station(key)
+    if (!st) return
+    S.edit = { key, cron: st.cron, chain: st.chain.map((l) => ({ ...l })), effort: st.effort, precheck: st.precheck, result: null, saved: '' }
+    render()
+  }
+  // The model id a label usually runs in this table (claude-fable-5-2 for fable…), else the label itself.
+  function usual(label) {
+    const n = {}
+    for (const st of S.view.bots.flatMap((b) => b.rows).concat(S.view.orphans)) for (const l of st.chain) if (l.label === label) n[l.model] = (n[l.model] || 0) + 1
+    const best = Object.entries(n).sort((a, b) => b[1] - a[1])[0]
+    return best ? best[0] : label
+  }
+  function draft() {
+    const e = S.edit, st = station(e.key)
+    const out = {}
+    if (e.cron !== st.cron) out.cron = e.cron
+    if (!st.script) {
+      const chain = e.chain.map((l) => `${l.label}:${l.model.trim()}`).join(',')
+      if (chain !== st.chainText) out.chain = chain
+      if (e.effort !== st.effort) out.effort = e.effort
+    }
+    if (e.precheck !== st.precheck) out.precheck = e.precheck
+    return out
+  }
+  function cronWordsLocal(c) {
+    // the same words the worker shows after a save; here only a hint while typing
+    const f = fires(c)
+    if (!f) return 'not a 5-field cron schedule'
+    return f.dense ? `every ${f.mins[1] - f.mins[0]} min, ${f.hours.length === 24 ? 'all day' : f.hours[0] + '–' + f.hours[f.hours.length - 1] + 'h'}` : `${f.hours.length * f.mins.length} time${f.hours.length * f.mins.length > 1 ? 's' : ''} a day${f.days === 'daily' ? '' : ' on some days'}`
+  }
+  function drawer() {
+    const d = $('drawer')
+    const e = S.edit
+    if (!e) { d.classList.remove('open'); return }
+    const st = station(e.key)
+    if (!st) { S.edit = null; d.classList.remove('open'); return }
+    const bot = S.view.bots.find((b) => b.name.toLowerCase() === st.bot.toLowerCase())
+    const labels = S.view.labels
+    const changed = Object.keys(draft()).length > 0
+    const r = e.result
+    d.innerHTML = `<header>${bot ? face(bot) : '<span class="ini">?</span>'}<div style="flex:1;min-width:0"><b>${esc(st.name)}</b><div class="mu" style="font-size:11.5px">${esc(st.bot)} · <span class="mono">${esc(st.key)}</span> · ${esc(st.stage)} · section ${esc(st.section)}</div></div><button class="btn sm" data-act="close">Close</button></header>
+      <div class="body">
+        <div class="f"><label>Schedule</label><input type="text" id="e-cron" value="${esc(e.cron)}" spellcheck="false">
+          <div class="hint">${esc(cronWordsLocal(e.cron))} · in ${esc(tz())}</div>
+          <div class="presets">${PRESETS.map((p) => `<button class="btn sm" data-act="preset" data-v="${esc(p[1])}">${esc(p[0])}</button>`).join('')}</div></div>
+        <div class="f"><label>Models, in order of preference</label>
+          ${st.script ? `<div class="ro">A script station: no model runs, the tick starts <span class="mono">factory/bin/${esc(st.task)}</span>.</div>` :
+          e.chain.map((l, i) => `<div class="link"><span class="no">${i + 1}</span>
+            <select data-act="label" data-i="${i}">${labels.map((x) => `<option value="${x}" ${x === l.label ? 'selected' : ''}>${esc(MODELN[x] || x)} (${x})</option>`).join('')}</select>
+            <input type="text" data-act="model" data-i="${i}" value="${esc(l.model)}" spellcheck="false" placeholder="model id">
+            <span class="ops"><button class="btn sm" data-act="up" data-i="${i}" ${i ? '' : 'disabled'} title="Prefer it">↑</button><button class="btn sm" data-act="rm" data-i="${i}" ${e.chain.length > 1 ? '' : 'disabled'} title="Remove">✕</button></span></div>`).join('') +
+            `<button class="btn sm" data-act="add">Add a fallback model</button><div class="hint">When a model or the Claude account hits its limit, the next one runs. codex runs on Codex, the rest on Claude.</div>`}
+        </div>
+        ${st.script ? '' : `<div class="f"><label>Effort</label><select id="e-effort">${S.view.efforts.map((x) => `<option ${x === e.effort ? 'selected' : ''}>${x}</option>`).join('')}</select></div>`}
+        <div class="f"><label>Precheck</label><input type="text" id="e-pre" value="${esc(e.precheck)}" spellcheck="false">
+          <div class="hint">A command in factory/bin; exit 0 means there is work. <span class="mono">-</span> runs every slot.</div></div>
+        ${r && r.diff.length ? `<div class="f"><label>Change to factory/stations.tsv</label><div class="diff">${r.diff.map((x) => `<div class="${x.kind === '-' ? 'del' : 'add'}">${x.kind} ${esc(x.text.replace(/\t/g, ' ⇥ '))}</div>`).join('')}</div></div>` : ''}
+        ${r && r.problems.length ? `<div class="probs">${esc(r.problems.join('\n'))}</div>` : ''}
+        ${e.saved ? `<div class="done">${esc(e.saved)}</div>` : ''}
+      </div>
+      <footer>${r && r.ok && !e.saved ? `<button class="btn pri" data-act="save">Save to stations.tsv</button><button class="btn" data-act="back">Keep editing</button>` : `<button class="btn pri" data-act="review" ${changed ? '' : 'disabled'}>Review change</button>`}
+        <span class="note">Runs use it once factory/ is committed and merged.</span></footer>`
+    d.classList.add('open')
+  }
+  async function review(apply) {
+    const e = S.edit
+    const edit = draft()
+    try {
+      e.result = await call('team.station', { repo: S.repo, key: e.key, edit, hash: S.view.hash, apply: !!apply }, 30000)
+    } catch (x) {
+      e.result = { ok: false, problems: [errText(x)], diff: [] }
+    }
+    if (apply && e.result.ok) {
+      const key = e.key
+      await load(S.repo)
+      if (station(key)) { openEdit(key); S.edit.saved = 'Saved. Commit factory/stations.tsv and merge it for the scheduler to use it.'; drawer() }
+      return
+    }
+    drawer()
+  }
+
+  // ---------- events ----------
+  document.addEventListener('click', (ev) => {
+    const el = ev.target.closest('[data-act]')
+    if (!el) {
+      const who = ev.target.closest('.who[data-bot]')
+      if (who) { S.focus = same(S.focus, who.dataset.bot) ? '' : who.dataset.bot; render() }
+      return
+    }
+    const a = el.dataset.act, e = S.edit, i = Number(el.dataset.i)
+    if (a === 'edit') return openEdit(el.dataset.key)
+    if (a === 'close') { S.edit = null; return render() }
+    if (!e) return
+    if (a === 'preset') { e.cron = el.dataset.v; e.result = null; e.saved = ''; return drawer() }
+    if (a === 'up' && i > 0) { const c = e.chain; [c[i - 1], c[i]] = [c[i], c[i - 1]]; e.result = null; return drawer() }
+    if (a === 'rm') { e.chain.splice(i, 1); e.result = null; return drawer() }
+    if (a === 'add') { const label = S.view.labels.find((x) => !e.chain.some((l) => l.label === x)) || 'opus'; e.chain.push({ label, model: usual(label) }); e.result = null; return drawer() }
+    if (a === 'review') return review(false)
+    if (a === 'save') return review(true)
+    if (a === 'back') { e.result = null; return drawer() }
+  })
+  document.addEventListener('change', (ev) => {
+    const t = ev.target, e = S.edit
+    if (t.id === 'repo') { S.edit = null; S.focus = ''; return load(t.value) }
+    if (!e) return
+    if (t.dataset.act === 'label') { const l = e.chain[Number(t.dataset.i)]; l.label = t.value; l.model = usual(t.value) }
+    if (t.id === 'e-effort') e.effort = t.value
+    e.result = null; e.saved = ''
+    drawer()
+  })
+  document.addEventListener('input', (ev) => {
+    const t = ev.target, e = S.edit
+    if (!e) return
+    if (t.id === 'e-cron') e.cron = t.value
+    else if (t.id === 'e-pre') e.precheck = t.value
+    else if (t.dataset.act === 'model') e.chain[Number(t.dataset.i)].model = t.value
+    else return
+    e.result = null; e.saved = ''
+    // Update the footer and hint without redrawing the field being typed in.
+    const f = $('drawer').querySelector('footer [data-act="review"]')
+    if (f) f.disabled = Object.keys(draft()).length === 0
+    else drawer()
+    const h = $('e-cron') && $('e-cron').parentElement.querySelector('.hint')
+    if (h && t.id === 'e-cron') h.textContent = cronWordsLocal(e.cron) + ' · in ' + tz()
+  })
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && S.edit) { S.edit = null; render() } })
+  $('reload').onclick = () => { S.edit = null; load(S.repo) }
+
+  // "Show this bot" left by Bot Metrics' canvas (or anything else on this machine): taken once.
+  async function takeFocus() {
+    try {
+      const f = await call('team.focus', null, 15000)
+      if (!f) return false
+      S.focus = f.bot || ''
+      S.scrollTo = f.bot || ''
+      S.edit = null
+      if (f.repo !== S.repo || !S.view) await load(f.repo)
+      else render()
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  ;(async () => {
+    try { S.repos = (await call('repos.list', null, 15000)).repos } catch (e) { S.err = errText(e) }
+    if (!(await takeFocus())) await load('')
+    // The panel may already be open when Bot Metrics asks to show a bot: look for a new ask every few seconds.
+    setInterval(() => { if (!document.hidden) takeFocus() }, 3000)
+  })()
+  if (window.orca && window.orca.on) window.orca.on('theme', () => render())
+</script>
+</body>
+</html>

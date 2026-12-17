@@ -2,8 +2,8 @@
   "manifestVersion": 2,
   "id": "bot-factory",
   "name": "Bot Factory",
-  "version": "0.1.0",
-  "description": "Set up a team of Orca bots that builds, reviews, tests and ships from GitHub issues: install the factory into a repository, edit its stations, bring the nine bots up and start the scheduler, step by step from one panel.",
+  "version": "0.2.0",
+  "description": "Set up a team of Orca bots that builds, reviews, tests and ships from GitHub issues: install the factory into a repository, edit its stations, bring the nine bots up and start the scheduler, step by step from one panel; see the whole team by stage and change each station's schedule and models in the Team panel.",
   "license": "MIT",
   "repository": "https://github.com/ngoclinh93qt/orca-bot-factory",
   "engines": {
@@ -20,6 +20,13 @@
         "icon": "bot",
         "entry": "plugin/panel.tsx",
         "ui": "components"
+      },
+      {
+        "id": "team",
+        "title": "Bot Factory · Team",
+        "icon": "blocks",
+        "entry": "plugin/team.html",
+        "ui": "html"
       }
     ]
   },

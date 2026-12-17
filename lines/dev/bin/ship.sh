@@ -42,7 +42,12 @@ for pr in $(gh pr list -R "$FACTORY_REPO" --state open --label factory:approved 
 	# Approved SHA = the SHA in the last `pass` verdict of the deciding station (QA; review for a `qa:skip` PR).
 	appr="$(gh pr view "$pr" -R "$FACTORY_REPO" --json labels,comments --jq "$APPROVED_SHA_JQ" || true)"
 	# A chore (size set at design, read from the issue, not from the PR's own labels) is checked by the gate alone.
+	# The issue: the one the PR body closes, else the <n> of a factory/<n>-<slug> branch (a body rewritten by hand, #1).
 	issue="$(issue_of_pr "$pr" 2>/dev/null || true)"
+	if [ -z "$issue" ]; then
+		branch="$(gh pr view "$pr" -R "$FACTORY_REPO" --json headRefName --jq .headRefName 2>/dev/null || true)"
+		[[ "$branch" =~ ^factory/([0-9]+)- ]] && issue="${BASH_REMATCH[1]}"
+	fi
 	if [ -n "$issue" ] && [ "$(size_of issue "$issue" 2>/dev/null || true)" = chore ]; then appr="$sha"; fi
 	if [ "$appr" != "$sha" ] && carried "$pr" "$appr" "$sha"; then
 		gh pr comment "$pr" -R "$FACTORY_REPO" --body "HEAD ${sha:0:12} is the approved commit ${appr:0:12} plus clean merges of \`$FACTORY_BASE\` only (merged by git, no hand edits): the approval stands; only the gate must be green on this HEAD." >/dev/null
@@ -62,6 +67,13 @@ for pr in $(gh pr list -R "$FACTORY_REPO" --state open --label factory:approved 
 	# --match-head-commit: merge only the commit that passed the gate; if HEAD changes midway gh refuses and base stays as it was.
 	if gh pr merge "$pr" -R "$FACTORY_REPO" --squash --delete-branch --match-head-commit "$sha" >/dev/null 2>&1; then
 		log_run shipper "pr#$pr" merged; echo "PR=$pr MERGED"
+		# Ship closes the item itself: GitHub closes it only while the body still says "Closes #<n>" (#1).
+		# Closing an issue GitHub already closed changes nothing; a failure is logged and never undoes the merge.
+		if [ -n "$issue" ]; then
+			if gh api -X PATCH "repos/$FACTORY_REPO/issues/$issue" -f state=closed -f state_reason=completed >/dev/null 2>&1; then
+				log_run shipper "issue#$issue" closed 0 "PR #$pr merged"
+			else log_run shipper "issue#$issue" close-failed 0 "PR #$pr merged; close the issue by hand"; echo "ISSUE=$issue NOT CLOSED"; fi
+		fi
 	elif now_sha="$(gh pr view "$pr" -R "$FACTORY_REPO" --json headRefOid --jq .headRefOid)" && [ "$now_sha" != "$sha" ]; then
 		set_stage pr "$pr" check
 		gh pr comment "$pr" -R "$FACTORY_REPO" --body "→ **check**: HEAD changed from ${sha:0:12} to ${now_sha:0:12} after passing the gate; not merged, the new HEAD needs another look." >/dev/null

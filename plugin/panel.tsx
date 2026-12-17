@@ -21,6 +21,7 @@ const prompt = atom('')
 const souls = atom('')
 const error = atom('')
 const busy = atom(false)
+const teamNote = atom('')
 
 async function call<T>(f: () => Promise<T>): Promise<T | null> {
   set(error, '')
@@ -240,8 +241,14 @@ function Bots() {
           await refresh()
         }}>Apply souls</Button>
         <Button size="sm" variant="ghost" icon="refresh" onPress={refresh}>I created them</Button>
+        <Button size="sm" variant="outline" icon="blocks" disabled={!v?.repo?.installed} onPress={async () => {
+          const r = await call(() => plugin.request('team.open'))
+          set(teamNote, r && !r.opened ? r.detail : '')
+        }}>Open the Team view</Button>
       </Row>
       {read(souls) ? <Text size="sm" tone="success">{read(souls)}</Text> : null}
+      {read(teamNote) ? <Text size="sm" tone="warning">{read(teamNote)}</Text> : null}
+      <Text muted size="xs">The Team view shows every bot by stage, with each station's schedule and models, and changes one station at a time after showing the diff.</Text>
     </Step>
   )
 }

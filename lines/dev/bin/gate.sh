@@ -72,10 +72,15 @@ scan_secrets() {
 		*) echo "scanner error: gitleaks exited $rc"; return 2 ;;
 		esac
 	fi
-	# Every commit (including secrets removed in a later commit) plus the combined diff with base: git log -p skips merge commit diffs without -m.
+	# Every commit (including secrets removed in a later commit) plus the combined diff with base. A merge commit is shown as
+	# --remerge-diff: only what the merge itself adds over git's own merge of its parents (a hand edit, a conflict fix), so
+	# history merged in from main or upstream, already scanned or already on main, is not reported again (#1). Without
+	# --remerge-diff (git before 2.36), -m diffs a merge against each parent: nothing is missed, but merged-in lines are scanned too.
 	trap 'rm -f "$log.scan"' EXIT
+	local merges=--remerge-diff
+	git log -1 --format= --remerge-diff HEAD >/dev/null 2>&1 || { merges=-m; echo "warning: git $(git --version | cut -d' ' -f3) has no --remerge-diff; merge commits are diffed against each parent (-m)"; }
 	# core.quotePath=false: a non-ASCII path stays as written in the diff header, so the finding names the repository path.
-	{ git -c core.quotePath=false log -p -m --format='commit %h' "$range" && echo "commit combined-diff-with-$FACTORY_BASE" && git -c core.quotePath=false diff "origin/$FACTORY_BASE...HEAD"; } >"$log.scan" 2>/dev/null || { rm -f "$log.scan"; case $scanner in gitleaks+builtin) scanner=gitleaks ;; *) scanner=none ;; esac; echo "scanner error: git log/diff failed"; return 2; }
+	{ git -c core.quotePath=false log -p "$merges" --format='commit %h' "$range" && echo "commit combined-diff-with-$FACTORY_BASE" && git -c core.quotePath=false diff "origin/$FACTORY_BASE...HEAD"; } >"$log.scan" 2>/dev/null || { rm -f "$log.scan"; case $scanner in gitleaks+builtin) scanner=gitleaks ;; *) scanner=none ;; esac; echo "scanner error: git log/diff failed"; return 2; }
 	local found
 	found="$(builtin_findings "$log.scan")" || { rm -f "$log.scan"; echo "secret found by the built-in patterns (value not recorded):"; printf '%s\n' "$found"; return 1; }
 	rm -f "$log.scan"

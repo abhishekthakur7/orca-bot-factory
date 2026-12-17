@@ -3,11 +3,12 @@
 // itself; the scripts it starts talk to GitHub through gh, as they do when you run them by hand.
 import type { OrcaWorkerApi } from 'orca/worker'
 import {
-  applySouls, botPrompt, botStates, checks, defaultEnv, EDITABLE, lines, live, readFactoryFile, repoInfo,
-  setPaused, startJob, writeFactoryFile, type Editable, type Env, type Job, type JobKind
+  applySouls, botPrompt, botStates, changeStation, checks, defaultEnv, EDITABLE, lines, live, openPanel, readFactoryFile, repoInfo,
+  setPaused, startJob, takeFocus, team, teamView, writeFactoryFile, type Editable, type Env, type Job, type JobKind
 } from './core'
 
 const KINDS: JobKind[] = ['install', 'tests', 'github', 'golive']
+const LAST_REPO = 'lastRepo'
 const bad = (message: string) => Object.assign(new Error(message), { code: 'invalid_params' })
 
 export function activateWith(orca: OrcaWorkerApi, env: Env): void {
@@ -24,20 +25,26 @@ export function activateWith(orca: OrcaWorkerApi, env: Env): void {
     return name as Editable
   }
 
-  orca.panels.handle('repos.list', async () => {
+  const localRepos = async (): Promise<{ name: string; path: string }[]> => {
     try {
-      if (!orca.host.has('project.list')) return { repos: [] }
+      if (!orca.host.has('project.list')) return []
       const r = await orca.host.call('project.list', {})
       // Only repos on this machine: the scripts run here. Orca marks them hostId "local" (or none).
-      return { repos: r.projects.filter((p) => p.kind === 'git' && !p.hidden && (!p.hostId || p.hostId === 'local')).map((p) => ({ name: p.name, path: p.path })) }
+      return r.projects.filter((p) => p.kind === 'git' && !p.hidden && (!p.hostId || p.hostId === 'local')).map((p) => ({ name: p.name, path: p.path }))
     } catch (e) {
       orca.log(`project.list failed: ${e instanceof Error ? e.message : String(e)}`)
-      return { repos: [] }
+      return []
     }
-  })
+  }
+  const remember = async (repo: string) => {
+    if ((await orca.storage.get(LAST_REPO)) !== repo) await orca.storage.set(LAST_REPO, repo)
+  }
+
+  orca.panels.handle('repos.list', async () => ({ repos: await localRepos() }))
 
   orca.panels.handle('overview.get', async ({ repo }) => {
     const info = repo ? await repoInfo(repo) : null
+    if (info?.ok) await remember(repo)
     return {
       repo: info,
       lines: lines(env),
@@ -57,7 +64,7 @@ export function activateWith(orca: OrcaWorkerApi, env: Env): void {
   orca.panels.handle('file.save', async ({ repo, name, text }) => {
     await repoArg(repo)
     if (typeof text !== 'string' || text.length > 200_000) throw bad('text is too long')
-    return writeFactoryFile(repo, fileArg(name), text)
+    return writeFactoryFile(repo, fileArg(name), text, team(env).map((b) => b.name))
   })
 
   orca.panels.handle('job.start', async ({ repo, kind, line }) => {
@@ -78,6 +85,40 @@ export function activateWith(orca: OrcaWorkerApi, env: Env): void {
 
   orca.panels.handle('bots.prompt', async () => ({ prompt: botPrompt(env) }))
   orca.panels.handle('bots.applySouls', async () => applySouls(env))
+
+  orca.panels.handle('team.get', async ({ repo }) => {
+    const pick = typeof repo === 'string' && repo ? repo : await orca.storage.get(LAST_REPO)
+    if (typeof pick !== 'string' || !pick) return null
+    const info = await repoArg(pick)
+    if (!info.installed) return null
+    await remember(pick)
+    return teamView(env, pick)
+  })
+
+  orca.panels.handle('team.station', async ({ repo, key, edit, hash, apply }) => {
+    const info = await repoArg(repo)
+    if (!info.installed) throw bad('install the factory first')
+    if (typeof key !== 'string' || typeof hash !== 'string' || !edit || typeof edit !== 'object') throw bad('name a station and its change')
+    const e: Record<string, string> = {}
+    for (const k of ['cron', 'chain', 'effort', 'precheck'] as const) {
+      const v = (edit as Record<string, unknown>)[k]
+      if (v === undefined) continue
+      if (typeof v !== 'string' || v.length > 400) throw bad(`${k} must be a short text`)
+      e[k] = v
+    }
+    return changeStation(env, repo, key, e, hash, Boolean(apply))
+  })
+
+  orca.panels.handle('team.focus', async () => {
+    const list = (await localRepos()).map((r) => r.path)
+    const last = await orca.storage.get(LAST_REPO)
+    if (typeof last === 'string' && last && !list.includes(last)) list.push(last)
+    const f = await takeFocus(list)
+    if (f) await remember(f.repo)
+    return f
+  })
+
+  orca.panels.handle('team.open', async () => openPanel(env, 'team'))
 
   orca.panels.handle('live.pause', async ({ repo, paused }) => {
     await repoArg(repo)

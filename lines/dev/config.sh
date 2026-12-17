@@ -7,6 +7,8 @@ FACTORY_STATUS_CONTEXT="factory/checks"
 FACTORY_PROJECT_TITLE="Puff · Product Factory"
 FACTORY_MAX_ROUNDS=2          # safety: only the owner may raise it
 FACTORY_PROTECTED_PATHS="factory/ tools/dev/verify.sh .github/"   # safety: a PR touching one never reaches approved by bots alone (verdict.sh parks it for the owner); only the owner may change it
+FACTORY_PROTECT_BRANCH="${FACTORY_PROTECT_BRANCH:-1}"      # safety: setup-github.sh protects FACTORY_BASE on GitHub (a PR with a green gate, no force-push or deletion; protect-branch.sh); only the owner may change it
+FACTORY_PROTECT_ADMINS="${FACTORY_PROTECT_ADMINS:-1}"      # safety: those rules bind admins too; the bots use the owner's gh account, so 0 lets them push straight to main as well
 FACTORY_WIP_OPUS=2
 FACTORY_WIP_SONNET=3
 FACTORY_WIP_PRS=3             # lean flow: at most this many PRs in flight (open, at a factory stage other than approved/parked)
@@ -49,5 +51,8 @@ FACTORY_STAGES="idea design arch ready building review rework qa check approved 
 FACTORY_PR_CLEAR_OFF_NEEDS_HUMAN="qa:needs-mouse"   # labels a PR loses when it leaves needs-human
 FACTORY_TZ="Asia/Ho_Chi_Minh"                       # time zone of the cron column in stations.tsv
 FACTORY_LEASE_TTL="builder-*=240 checker=120 reviewer=120 qa=120"   # section glob=minutes a run may hold its lease (others: 60)
+FACTORY_BUDGET="${FACTORY_BUDGET:-}"                 # weekly token budget (budget.sh, #3): "all=<tokens> <section glob>=<tokens>", e.g. "all=1.5B builder-*=600M"; a station over it skips its slot (skip-budget); empty = off
+FACTORY_BUDGET_MAX_AGE_H="${FACTORY_BUDGET_MAX_AGE_H:-24}"   # budget.sh: Bot Metrics' summary.json older than this is not trusted (the station runs as before)
+FACTORY_HANDOFF_IDLE_MIN="${FACTORY_HANDOFF_IDLE_MIN:-0}"   # handoff.sh (#5): a run that resumes after a pause this long (minutes; the prompt cache lives 5, or 60 with the long cache) stops and leaves a note for a fresh run; 0 = off
 FACTORY_SHARED_TARGET="target"                      # the worktree build folder shared through the build pool (build-slot.sh; Rust: target); empty = none
 FACTORY_CHAT_LANGUAGE="Vietnamese"                  # the language of the end-of-run summary sent to the owner's chat

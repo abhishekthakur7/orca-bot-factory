@@ -20,10 +20,12 @@ The repo has an **engine** shared by every line of work, and **lines**, each a p
 - `engine/`: "Nhịp" (`bin/tick.sh`, started by the launcher `bin/nhip.sh` from the newest base branch), one Orca
   automation every 5 minutes that dispatches each station from `stations.tsv`, with leases, model fallback when a
   model or the whole Claude account hits its limit (`claude-limited.sh`, `fable-limited.sh`, `codex-limited.sh`),
-  script stations that run no model (`script:-`), and no model tokens spent when there is no work. Also run
+  script stations that run no model (`script:-`), an optional weekly token budget per station read from Bot Metrics
+  (`budget.sh`), and no model tokens spent when there is no work. Also run
   worktrees with a shared build pool (`build-slot.sh`), cleanup and the disk sweep, the run log, stage labels,
   the artifact store (`artifact.sh`), `solo.sh` (two stations that must not run at once), `squeeze.sh` (Haiku
-  shortens long output before a bot reads it), and `brief.sh`, which prints only what a station needs to read.
+  shortens long output before a bot reads it), `brief.sh`, which prints only what a station needs to read, and `handoff.sh`, which lets a run that resumes after a long
+  pause stop and leave a note for a fresh run (off by default).
   `engine/RUN.md` is what a bot does in one scheduled run.
 - `lines/dev/`: the software line, in its lean flow: `idea → design → (owner: design:ok) → ready → building →
   check → approved → merged`, then a release per milestone. Each design fixes a size (`size:chore|small|large`)
@@ -45,7 +47,7 @@ The repo has an **engine** shared by every line of work, and **lines**, each a p
 git clone https://github.com/ngoclinh93qt/orca-bot-factory ~/orca-bot-factory
 ~/orca-bot-factory/install.sh --line dev /path/to/your-repo   # then edit factory/config.sh and stations.tsv
 cd /path/to/your-repo
-gh auth refresh -s project && factory/bin/setup-github.sh      # labels, board, digest issue
+gh auth refresh -s project && factory/bin/setup-github.sh      # labels, board, digest issue, branch protection
 # create the nine bots in Orca, copy their souls and claude-settings.json from bots/
 factory/bin/setup-bots.sh                                      # one scheduler, every 5 minutes
 ```
@@ -71,13 +73,26 @@ steps, for a repository Orca already knows.
    lets only you create bots, so the panel gives you a prompt to paste into any bot's chat: it offers
    one card per missing bot, and you press **Create bot** on each. **Apply souls** then writes each
    bot's SOUL.md (the old one is kept as SOUL.orig.md).
-5. **GitHub**: `setup-github.sh` (labels, board, digest issue).
+5. **GitHub**: `setup-github.sh` (labels, board, digest issue, and branch protection on the base branch: a PR with a green gate, no force-push; set `FACTORY_PROTECT_BRANCH=0` in `config.sh` to skip).
 6. **Go live**: once `factory/` is committed and pushed, `setup-bots.sh` creates the one Nhịp
    automation. **Pause** and **Resume** stop and restart dispatching.
+
+A second panel, **Bot Factory · Team**, shows the whole team at once: one row per bot (its face, role
+and whether it has its factory soul), one column per stage (Plan, Build, Check, Ship, Ops), and in each
+cell the bot's stations with their schedule in words, "when there is work" for stations with a precheck,
+and the model chain they fall back through. A strip below shows when each scheduled station runs in the
+day, and the safety limits in `factory/config.sh` (rounds, protected paths, how many PRs and runs at
+once) are shown but not edited. Click a station to change its schedule, model chain, effort or precheck:
+you see the line-by-line change in `factory/stations.tsv` before it is saved, the same checks as step 3
+run first (the bot must be in `bots/team.json`, each model label one the factory knows), and a save is
+refused if the file changed since you opened it. Runs use the change once `factory/` is committed and
+merged. Renaming or adding bots and changing the workflow stay in the files for now. Bot Metrics' canvas
+opens this panel, on one bot when you click its name.
 
 ```sh
 orca plugin install ngoclinh93qt/orca-bot-factory      # then again with --approve <fingerprint>
 orca plugin open ngoclinh93qt.bot-factory --panel bot-factory
+orca plugin open ngoclinh93qt.bot-factory --panel team
 ```
 
 The plugin runs this repository's scripts on your machine as you (it is a `trusted-worker`), and
@@ -102,9 +117,9 @@ orca plugin install ngoclinh93qt/orca-bot-metrics      # then again with --appro
 Proposals open for discussion. Comment on the issue before starting a PR.
 
 - [ ] [Make the hard rules hard with branch protection](https://github.com/ngoclinh93qt/orca-bot-factory/issues/2)
-- [ ] [A weekly token budget per station](https://github.com/ngoclinh93qt/orca-bot-factory/issues/3)
+- [x] [A weekly token budget per station](https://github.com/ngoclinh93qt/orca-bot-factory/issues/3)
 - [ ] [Builders push checkpoints during long builds](https://github.com/ngoclinh93qt/orca-bot-factory/issues/4)
-- [ ] [Hand off instead of resuming after a long pause](https://github.com/ngoclinh93qt/orca-bot-factory/issues/5)
+- [x] [Hand off instead of resuming after a long pause](https://github.com/ngoclinh93qt/orca-bot-factory/issues/5)
 - [ ] [Run a station as a Claude Code Projects thread (spike)](https://github.com/ngoclinh93qt/orca-bot-factory/issues/6)
 
 ## License
