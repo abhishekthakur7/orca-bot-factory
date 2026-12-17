@@ -191,6 +191,17 @@ station() { # one station: precheck → machine slot → create → lease → .s
 		log_run nhip "$k" dispatched 0 "script $task"
 		return 0
 	fi
+	# Weekly token budget (#3, budget.sh, config.sh FACTORY_BUDGET): a station over it skips this slot (`skip-budget`), like a
+	# limited chain. Script stations (ship, digest) spend no model and never get here; the Medic is never skipped. When the
+	# spend cannot be read (no or old summary.json), the station is dispatched as before and one `budget-unknown` line a day says why.
+	if [ -n "${FACTORY_BUDGET:-}" ] && [ "$sec" != medic ]; then
+		local bn brc=0
+		bn="$(BUDGET_NOW="$NOW" "$B/budget.sh" "$sec" 2>&1)" || brc=$?
+		if [ "$brc" = 0 ]; then put "$N/$k.slot" "$s"; rm -f "$N/$k.wait"; log_run nhip "$k" skip-budget 0 "$bn"; return 0; fi
+		if [ "$brc" = 2 ] && [ "$(cat "$N/budget-unknown" 2>/dev/null)" != "$(date -r "$NOW" +%F)" ]; then
+			put "$N/budget-unknown" "$(date -r "$NOW" +%F)"; log_run nhip "$k" budget-unknown 0 "$bn"
+		fi
+	fi
 	# Machine gate: exit 1 is "no slot", waiting, not an error: exit (not return) 3, because a function returning 3 fires the
 	# caller's ERR trap (#240). Any other code (syntax error 2, cannot run 126/127, killed 137) is a broken gate: alarm, exit 4 (#286).
 	if [ -e "$SLOT" ] || [ -L "$SLOT" ]; then # a dangling link is a gate that cannot run (126), not "no gate"

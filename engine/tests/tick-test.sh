@@ -393,4 +393,25 @@ check "solo: only one check lane dispatched while the other holds a lease" "1 ye
 check "real table: ship and digest run without a model" "script:- ship.sh script:- digest.sh" "$(awk -F'\t' '$1=="ship"||$1=="digest"{printf "%s%s %s", sep, $4, $10; sep=" "}' "$real")"
 check "real table: check split by size" "solo.sh check-small next-pr.sh check large|solo.sh check next-pr.sh check small" "$(awk -F'\t' '$1=="check"||$1=="check-small"{printf "%s%s", sep, $8; sep="|"}' "$real")"
 
+# Weekly token budget (#3): a station over its budget skips the slot; an unreadable summary.json dispatches as before, one line a day.
+export FACTORY_BUDGET_FILE="$T/summary.json"
+jq -cn --argjson g "$(( $(at "2026-11-30 09:00") * 1000 ))" '{v:1,generatedAt:$g,days:7,filter:{},totals:{tokens:900},optimize:[],byStation:{"builder-opus":500}}' >"$FACTORY_BUDGET_FILE"
+reset; table "build-opus|Dinesh|Build|opus:opus|medium|*/5 * * * *|10|pre-yes.sh|builder-opus|-" "medic|Laurie|Medic|sonnet:sonnet|medium|*/5 * * * *|10|pre-yes.sh|medic|-"
+setslot build-opus "2026-11-30 09:55"; setslot medic "2026-11-30 09:55"
+FACTORY_BUDGET="builder-*=400 medic=1" tick "2026-11-30 10:01"
+check "budget: over → no run, slot skipped, skip-budget logged" "1 1 $(at "2026-11-30 10:00")" "$(creates) $(runs_n skip-budget) $(cat "$N/build-opus.slot")"
+check "budget: the note names the rule and the spend" "builder-* 500/400 tokens" "$(jq -r 'select(.result=="skip-budget")|.note' "$runs")"
+check "budget: skip-budget is a skipped schedule line" "schedule skipped" "$(jq -r 'select(.result=="skip-budget")|.role+" "+.outcome' "$runs")"
+check "budget: the Medic is never skipped" yes "$(has "$(created 1)" "--name app · Medic")"
+reset; table "build-opus|Dinesh|Build|opus:opus|medium|*/5 * * * *|10|pre-yes.sh|builder-opus|-"; setslot build-opus "2026-11-30 09:55"
+FACTORY_BUDGET="builder-*=600" tick "2026-11-30 10:01"; check "budget: under → dispatched" "1 0" "$(creates) $(runs_n skip-budget)"
+reset; table "build-opus|Dinesh|Build|opus:opus|medium|*/5 * * * *|10|pre-no.sh|builder-opus|-"; setslot build-opus "2026-11-30 09:55"
+FACTORY_BUDGET="builder-*=400" tick "2026-11-30 10:01"; check "budget: no work → no skip-budget line (precheck first)" "0 0" "$(creates) $(runs_n skip-budget)"
+rm -f "$FACTORY_BUDGET_FILE"; reset; table "build-opus|Dinesh|Build|opus:opus|medium|*/5 * * * *|10|pre-yes.sh|builder-opus|-"; setslot build-opus "2026-11-30 09:55"
+FACTORY_BUDGET="builder-*=400" tick "2026-11-30 10:01"; rm -f "$N/build-opus.lease"
+FACTORY_BUDGET="builder-*=400" tick "2026-11-30 10:06"
+check "budget: no summary.json → dispatched as before" 2 "$(creates)"
+check "budget: unreadable is logged once a day" 1 "$(jq -s '[.[]|select(.result=="budget-unknown")]|length' "$runs")"
+unset FACTORY_BUDGET_FILE
+
 [ "$fails" -eq 0 ] && echo "PASS" || { echo "$fails failed"; exit 1; }
