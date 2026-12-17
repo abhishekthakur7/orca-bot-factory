@@ -152,6 +152,9 @@
   const PRESETS = [['every 5 min', '*/5 * * * *'], ['hourly 8–23h', '20 8-23 * * *'], ['daily 9:00', '0 9 * * *'], ['9:00 + 17:00', '0 9,17 * * *'], ['Mon 9:00', '0 9 * * 1'], ['Fri 18:00', '0 18 * * 5']]
 
   const S = { repos: [], repo: '', view: null, err: '', focus: '', edit: null }
+  // Bot Metrics names a bot by its folder ("big-head", "gilfoyle (Ubuntu)"); the team by its name ("Big Head").
+  const botKey = (s) => String(s || '').replace(/\(.*\)/, '').toLowerCase().replace(/[^a-z0-9]/g, '')
+  const same = (a, b) => botKey(a) !== '' && botKey(a) === botKey(b)
 
   function call(name, input, timeoutMs) {
     const o = window.orca
@@ -219,7 +222,7 @@
     }).join('')
     const bots = v.bots.slice().sort((a, b) => (b.rows.length ? 1 : 0) - (a.rows.length ? 1 : 0))
     const rows = bots.map((b) => {
-      const cls = (b.rows.length ? '' : ' row-idle') + (S.focus && S.focus.toLowerCase() === b.name.toLowerCase() ? ' focus' : '')
+      const cls = (b.rows.length ? '' : ' row-idle') + (S.focus && same(S.focus, b.name) ? ' focus' : '')
       return `<div class="who${cls}" data-bot="${esc(b.name)}" title="${esc(b.purpose)}">${face(b)}<div><b>${esc(b.name)}</b><div class="role">${esc(b.role)}${b.rows.length ? '' : ' · no station on this line'}</div><div class="st">${soulPill(b)}</div></div></div>` +
         stages.map((s) => `<div class="cell${cls}">${b.rows.filter((r) => r.stage === s).map((r) => tile(r, bad)).join('')}</div>`).join('')
     })
@@ -310,7 +313,7 @@
     $('main').innerHTML = html
     drawer()
     if (S.scrollTo) {
-      const el = [...document.querySelectorAll('.who[data-bot]')].find((x) => x.dataset.bot === S.scrollTo)
+      const el = [...document.querySelectorAll('.who[data-bot]')].find((x) => same(x.dataset.bot, S.scrollTo))
       if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' })
       S.scrollTo = ''
     }
@@ -408,7 +411,7 @@
     const el = ev.target.closest('[data-act]')
     if (!el) {
       const who = ev.target.closest('.who[data-bot]')
-      if (who) { S.focus = S.focus === who.dataset.bot ? '' : who.dataset.bot; render() }
+      if (who) { S.focus = same(S.focus, who.dataset.bot) ? '' : who.dataset.bot; render() }
       return
     }
     const a = el.dataset.act, e = S.edit, i = Number(el.dataset.i)
