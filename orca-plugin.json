@@ -1,11 +1,15 @@
 {
   "manifestVersion": 2,
   "id": "bot-factory",
-  "name": "Bot Factory",
-  "version": "0.2.0",
-  "description": "Set up a team of Orca bots that builds, reviews, tests and ships from GitHub issues: install the factory into a repository, edit its stations, bring the nine bots up and start the scheduler, step by step from one panel; see the whole team by stage and change each station's schedule and models in the Team panel.",
+  "name": "Bot Factory: AI Agent Team",
+  "version": "0.2.1",
+  "description": "Set up and run a team of AI coding agents that build, review, test and ship your app from GitHub issues. One panel installs the factory into a repository, brings the nine bots up and starts the scheduler; the Team panel shows every station by stage and lets you change its schedule and models.",
   "license": "MIT",
   "repository": "https://github.com/ngoclinh93qt/orca-bot-factory",
+  "cover": {
+    "path": "docs/images/cover.png",
+    "alt": "Orca Bot Factory: a team of bots that picks up GitHub issues, builds, reviews, tests and ships an app, shown with its pipeline stages, the nine bots and a canvas of their work."
+  },
   "engines": {
     "orca": ">=1.4.246"
   },
