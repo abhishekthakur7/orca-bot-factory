@@ -43,7 +43,7 @@ gh() {
 	"api repos/"*"/issues?"*)
 		a="${2#*labels=}"; IFS=, read -ra want <<<"${a%%&*}"
 		jq -c '[.[]|select(.labels as $l|all($ARGS.positional[];. as $w|$l|index($w)))]' --args "${want[@]}" <"$FIX" | jq -r "$q" ;;
-	"api repos/"*"/git/matching-refs/heads/"*) grep -c "^${2#*/matching-refs/heads/}" "$BRANCHES" || true ;;
+	"api repos/"*"/git/matching-refs/heads/"*) { grep "^${2#*/matching-refs/heads/}" "$BRANCHES" || true; } | jq -R '{ref:("refs/heads/"+.), object:{sha:"x"}}' | jq -s . | jq -r "${q:-.}" ;;
 	"api repos/"*"/commits/"*"/statuses") awk -v s="$(cut -d/ -f5 <<<"$2")" '$1==s{print $2; f=1} END{if(!f) print "none"}' "$STATUSES" ;;
 	"api repos/"*"/pulls/"*) awk -v n="${2##*/}" '$1==n{print $2}' "$HEADS" ;;
 	"api -X")
@@ -214,6 +214,24 @@ check "P3 run log names the kept branch, which holds the old commit" "$old" "$(g
 case "$(jq -rs '[.[]|select(.ref=="issue#50" and .result=="kept")][-1].note' "$runs")" in *"held by $w11"*) ok=yes ;; *) ok=no ;; esac
 check "P3 run log names the worktree holding it" yes "$ok"
 check "P3 claim is still the last line for the issue" claimed "$(jq -rs '[.[]|select(.ref=="issue#50")][-1].result' "$runs")"
+
+# #4: an earlier run pushed checkpoints on factory/51-old-title and stopped. The next claim continues from that branch, under
+# its name (the title changed since), and step 2 starts from it, so the checkpoint commit is the work's base.
+item 51 factory:ready design:ok size:small builder:sonnet | jq -s . >"$FIX"
+git -C "$tmp/repo" push -q origin "$(git -C "$tmp/repo" commit-tree -p main -m checkpoint main^{tree})":refs/heads/factory/51-old-title
+cp_sha="$(git -C "$tmp/repo" ls-remote origin refs/heads/factory/51-old-title | cut -f1)"
+echo "factory/51-old-title" >>"$BRANCHES"
+w13="$(newwt bot-builder-sonnet-13)"
+out="$(cd "$w13" && factory/bin/claim.sh sonnet 2>/dev/null)"
+check "P4 claims issue 51 on the pushed branch" "factory/51-old-title origin/factory/51-old-title" "$(sed -n 's/^BRANCH=//p' <<<"$out") $(sed -n 's/^BASE=//p' <<<"$out")"
+(cd "$w13" && git fetch -q origin && git switch -q --no-track -c factory/51-old-title origin/factory/51-old-title 2>/dev/null); rc=$?
+check "P4 step 2 starts from the checkpoint" "0 $cp_sha" "$rc $(git -C "$w13" rev-parse HEAD)"
+check "P4 claim comment says it continues" 1 "$(grep -c '^issue#51 .*continues from the pushed branch' "$COMMENTS")"
+check "P4 run log says resumed" "resumed factory/51-old-title" "$(jq -rs '[.[]|select(.ref=="issue#51")][-1].note' "$runs")"
+check "P4 cleanup keeps the claim (a pushed branch is work)" factory:building "$(cleanup "$w13" >/dev/null; stage_of 51)"
+item 52 factory:ready design:ok size:small builder:sonnet | jq -s . >"$FIX"
+out="$(cd "$(newwt bot-builder-sonnet-14)" && factory/bin/claim.sh sonnet 2>/dev/null)"
+check "P4 no pushed branch: a new branch from main" "factory/52-task-52 origin/main" "$(sed -n 's/^BRANCH=//p' <<<"$out") $(sed -n 's/^BASE=//p' <<<"$out")"
 
 [ "$fails" -eq 0 ] || { echo "$fails failed"; exit 1; }
 echo "all ok"

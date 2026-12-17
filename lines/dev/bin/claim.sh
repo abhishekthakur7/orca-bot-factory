@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The builder takes work. Prints MODE=new|rework, ISSUE, PR, BRANCH. Work sent back comes first.
+# The builder takes work. Prints MODE=new|rework, ISSUE, PR, BRANCH (and BASE for new work). Work sent back comes first.
 . "$(dirname "$0")/lib.sh"
 
 # claim.sh return <worktree>: RUN.md step 5, before bot-cleanup.sh. A builder run that claimed work and ends leaving nothing
@@ -102,18 +102,23 @@ done
 [ -n "$issue" ] || die "no work for lane $lane${unknown:+ (could not verify the dependencies of$unknown)}"
 title="$(gh issue view "$issue" -R "$FACTORY_REPO" --json title --jq .title)"
 slug="$(printf '%s' "$title" | LC_ALL=C tr -c 'A-Za-z0-9' '-' | tr 'A-Z' 'a-z' | tr -s '-' | sed 's/^-//;s/-$//' | cut -c1-40)"; slug="${slug:-issue-$issue}"
+# A branch an earlier run pushed for this issue (builder checkpoints, #4): this run continues from it, under its name
+# (the title may have changed since). BASE is where PLAYBOOK §Builder step 2 starts the branch.
+branch="factory/$issue-$slug" base="origin/$FACTORY_BASE" resumed=""
+if pushed="$(gh api "repos/$FACTORY_REPO/git/matching-refs/heads/factory/$issue-" --jq '[.[].ref|ltrimstr("refs/heads/")]|first // empty' 2>/dev/null)" \
+	&& [[ "$pushed" == "factory/$issue-"* ]]; then branch="$pushed" base="origin/$pushed" resumed=1; fi
 # A stopped run's local branch of the same name (#292): step 2's `git switch -c` would fail on it. Renamed (also while another
 # worktree holds it), never deleted; the run log names where its commits are and which worktree holds them.
-if tip="$(git -C "$REPO_ROOT" rev-parse -q --verify "refs/heads/factory/$issue-$slug")"; then
+if tip="$(git -C "$REPO_ROOT" rev-parse -q --verify "refs/heads/$branch")"; then
 	kept="factory/kept/$issue-$(date -u +%Y%m%dT%H%M%SZ)"
-	held="$(git -C "$REPO_ROOT" worktree list --porcelain | awk -v b="branch refs/heads/factory/$issue-$slug" '/^worktree /{w=substr($0,10)} $0==b{print w}')"
-	git -C "$REPO_ROOT" branch -m "factory/$issue-$slug" "$kept" || die "could not move the stopped run's branch factory/$issue-$slug aside; #$issue not claimed"
-	log_run "builder-$lane" "issue#$issue" kept 0 "a stopped run's local branch factory/$issue-$slug (${tip:0:12}) is now $kept${held:+, held by $held}"
+	held="$(git -C "$REPO_ROOT" worktree list --porcelain | awk -v b="branch refs/heads/$branch" '/^worktree /{w=substr($0,10)} $0==b{print w}')"
+	git -C "$REPO_ROOT" branch -m "$branch" "$kept" || die "could not move the stopped run's branch $branch aside; #$issue not claimed"
+	log_run "builder-$lane" "issue#$issue" kept 0 "a stopped run's local branch $branch (${tip:0:12}) is now $kept${held:+, held by $held}"
 fi
 set_stage issue "$issue" building
 # The size picked the lane: the label says so too, so a rework of the PR comes back to this lane (lane_of).
 gh issue edit "$issue" -R "$FACTORY_REPO" --add-label "builder:$lane" --remove-label "builder:$([ "$lane" = opus ] && echo sonnet || echo opus)" >/dev/null || true
 gh issue edit "$issue" -R "$FACTORY_REPO" --add-assignee "$FACTORY_OWNER" >/dev/null || true
-gh issue comment "$issue" -R "$FACTORY_REPO" --body "🔨 Builder·$lane claimed this at $(now)." >/dev/null
-echo "MODE=new"; echo "ISSUE=$issue"; echo "PR="; echo "BRANCH=factory/$issue-$slug"
-log_run "builder-$lane" "issue#$issue" claimed
+gh issue comment "$issue" -R "$FACTORY_REPO" --body "🔨 Builder·$lane claimed this at $(now).${resumed:+ It continues from the pushed branch \`$branch\`.}" >/dev/null
+echo "MODE=new"; echo "ISSUE=$issue"; echo "PR="; echo "BRANCH=$branch"; echo "BASE=$base"
+log_run "builder-$lane" "issue#$issue" claimed 0 "${resumed:+resumed $branch}"
