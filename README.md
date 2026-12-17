@@ -120,7 +120,7 @@ Proposals open for discussion. Comment on the issue before starting a PR.
 - [x] [A weekly token budget per station](https://github.com/ngoclinh93qt/orca-bot-factory/issues/3)
 - [ ] [Builders push checkpoints during long builds](https://github.com/ngoclinh93qt/orca-bot-factory/issues/4)
 - [x] [Hand off instead of resuming after a long pause](https://github.com/ngoclinh93qt/orca-bot-factory/issues/5)
-- [ ] [Run a station as a Claude Code Projects thread (spike)](https://github.com/ngoclinh93qt/orca-bot-factory/issues/6)
+- [x] [Run a station as a Claude Code Projects thread (spike)](https://github.com/ngoclinh93qt/orca-bot-factory/issues/6): findings in [docs/projects-thread-spike.md](docs/projects-thread-spike.md), not wired in
 
 ## License
 
