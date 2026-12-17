@@ -29,7 +29,7 @@ export function makeMachine(): { env: Env; repo: string; root: string } {
   bot('laurie', 'Laurie', fs.readFileSync(path.join(SRC, 'bots', 'laurie', 'SOUL.md'), 'utf8'))
   bot('helper', 'Helper', 'Not a factory bot.\n')
   const orca = path.join(root, 'orca')
-  fs.writeFileSync(orca, `#!/bin/sh\ncase "$1 $2" in\n"automations list") echo '{"id":"1","ok":true,"result":{"automations":[{"id":"a1","name":"app · Nhịp","enabled":true}]}}' ;;\n*) echo "fake orca $*" ;;\nesac\n`)
+  fs.writeFileSync(orca, `#!/bin/sh\ncase "$1 $2" in\n"automations list") echo '{"id":"1","ok":true,"result":{"automations":[{"id":"a1","name":"app · Nhịp","enabled":true}]}}' ;;\n"plugin list") echo '{"id":"1","ok":true,"result":{"plugins":[{"pluginKey":"acme.other","status":"enabled","panels":[{"id":"team"}]},{"pluginKey":"ngoclinh93qt.bot-factory","status":"enabled","panels":[{"id":"bot-factory"},{"id":"team"}]}]}}' ;;\n"plugin open") echo "$*" >> "$(dirname "$0")/opened.log"; echo '{"ok":true}' ;;\n*) echo "fake orca $*" ;;\nesac\n`)
   fs.chmodSync(orca, 0o755)
   return { env: { home, orca, src: SRC }, repo, root }
 }

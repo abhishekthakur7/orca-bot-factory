@@ -3,8 +3,8 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { assert, test } from 'orca/testing'
 import {
-  applySouls, botPrompt, botStates, live, readFactoryFile, repoInfo, setPaused, startJob, stationProblems, writeFactoryFile,
-  type Env, type Job
+  applySouls, botPrompt, botStates, changeStation, FOCUS_FILE, live, openPanel, readFactoryFile, repoInfo, setPaused, startJob,
+  stationProblems, takeFocus, teamView, writeFactoryFile, type Env, type Job
 } from './core'
 import { git, makeMachine, SRC } from './fixture'
 
@@ -92,6 +92,66 @@ test('reads the scheduler and pauses it', async () => {
     await setPaused(repo, false)
     l = await live(env, repo)
     assert.equal(l.paused, false)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('builds the Team view and saves one station only after checking it', async () => {
+  const { env, repo, root } = makeMachine()
+  try {
+    await until(env, 'install', repo, 'dev')
+    const v = await teamView(env, repo)
+    assert.equal(v.bots.length, 9)
+    assert.deepEqual(v.problems, [])
+    assert.deepEqual(v.orphans, [])
+    const dinesh = v.bots.find((b) => b.name === 'Dinesh')!
+    assert.ok(dinesh.rows.length >= 2 && dinesh.rows.every((r) => r.stage === 'Build'))
+    assert.ok(dinesh.avatar?.startsWith('data:image/svg+xml;base64,'))
+    assert.equal(v.bots.find((b) => b.name === 'Gavin')!.avatar, null)
+    assert.ok(v.limits.some((l) => l.key === 'FACTORY_MAX_ROUNDS' && l.value === '2'))
+
+    // A preview changes nothing; a bad label or bot is refused; a stale read is refused; a good edit is written.
+    const before = readFactoryFile(repo, 'stations.tsv')!
+    const p = changeStation(env, repo, 'check', { chain: 'opus:opus,sonnet:sonnet' }, v.hash, false)
+    assert.deepEqual([p.ok, p.diff.length], [true, 2])
+    assert.equal(readFactoryFile(repo, 'stations.tsv'), before)
+    const bad = changeStation(env, repo, 'check', { chain: 'gpt:gpt-6' }, v.hash, true)
+    assert.equal(bad.ok, false)
+    assert.match(bad.problems[0], /model chain/)
+    assert.equal(changeStation(env, repo, 'check', {}, v.hash, true).problems[0], 'nothing changed')
+    assert.equal(changeStation(env, repo, 'check', { cron: '0 9 * * *' }, 'stale:1', true).conflict, true)
+    const ok = changeStation(env, repo, 'check', { cron: '0 9 * * *', effort: 'medium' }, v.hash, true)
+    assert.equal(ok.ok, true)
+    const after = readFactoryFile(repo, 'stations.tsv')!
+    assert.ok(after.includes('\tGilfoyle\tCheck (large)\tfable:claude-fable-5-2,codex:gpt-6.3-astra,opus:opus\tmedium\t0 9 * * *\t'))
+    assert.equal(after.split('\n').length, before.split('\n').length)
+    assert.equal((await teamView(env, repo)).hash, ok.hash)
+
+    // The Configure step's save now also checks bot names and model labels.
+    const renamed = after.replace('\tGilfoyle\tCheck (large)', '\tGilfoyl\tCheck (large)')
+    assert.match(writeFactoryFile(repo, 'stations.tsv', renamed, v.bots.map((b) => b.name)).problems.join('\n'), /bot Gilfoyl is not in the team/)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('takes a "show this bot" ask once, and opens the Team panel through the orca CLI', async () => {
+  const { env, repo, root } = makeMachine()
+  try {
+    assert.equal(await takeFocus([repo]), null)
+    const st = path.join(repo, '.git', 'factory')
+    fs.mkdirSync(st, { recursive: true })
+    fs.writeFileSync(path.join(st, FOCUS_FILE), JSON.stringify({ bot: 'Dinesh', at: Date.now() }))
+    assert.deepEqual(await takeFocus([path.join(root, 'nope'), repo]), { repo, bot: 'Dinesh' })
+    assert.equal(await takeFocus([repo]), null)
+    fs.writeFileSync(path.join(st, FOCUS_FILE), JSON.stringify({ bot: 'Dinesh', at: Date.now() - 3_600_000 }))
+    assert.equal(await takeFocus([repo]), null)
+    assert.equal(fs.existsSync(path.join(st, FOCUS_FILE)), false)
+
+    assert.deepEqual(await openPanel(env, 'team'), { opened: true, detail: 'ngoclinh93qt.bot-factory' })
+    assert.equal(fs.readFileSync(path.join(root, 'opened.log'), 'utf8').trim(), 'plugin open ngoclinh93qt.bot-factory --panel team --json')
+    assert.equal((await openPanel(env, 'nope')).opened, false)
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }
