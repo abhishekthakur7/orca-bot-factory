@@ -106,7 +106,6 @@ Proposals open for discussion. Comment on the issue before starting a PR.
 - [ ] [Builders push checkpoints during long builds](https://github.com/ngoclinh93qt/orca-bot-factory/issues/4)
 - [ ] [Hand off instead of resuming after a long pause](https://github.com/ngoclinh93qt/orca-bot-factory/issues/5)
 - [ ] [Run a station as a Claude Code Projects thread (spike)](https://github.com/ngoclinh93qt/orca-bot-factory/issues/6)
-- [x] [Keep each bot's project lessons in memory/<project>/](https://github.com/ngoclinh93qt/orca-bot-factory/issues/7)
 
 ## License
 
