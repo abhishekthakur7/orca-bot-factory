@@ -26,13 +26,13 @@ gh() {
 	"pr list") echo 7 ;;
 	"pr view")
 		case "$*" in *headRefOid*) [ -z "${GH_HEAD_FAIL:-}" ] || { echo "HTTP 502" >&2; return 1; } ;; esac
-		jq -n --arg h "$(cat "$HEAD_FILE")" --slurpfile c "$COMMENTS_FILE" --rawfile l "$LABELS_FILE" \
-			'{headRefOid:$h, comments:$c, labels:[$l|split("\n")[]|select(.!="")|{name:.}]}' | jq -r "$q"
+		jq -n --arg h "$(cat "$HEAD_FILE")" --arg b "${GH_BRANCH:-factory/9-some-task}" --slurpfile c "$COMMENTS_FILE" --rawfile l "$LABELS_FILE" \
+			'{headRefOid:$h, headRefName:$b, comments:$c, labels:[$l|split("\n")[]|select(.!="")|{name:.}]}' | jq -r "$q"
 		case "$*" in *headRefOid*) [ -z "${GH_RACE:-}" ] || { echo "$GH_RACE" >"$HEAD_FILE"; GH_RACE=; } ;; esac ;;
 	"pr merge") local m=""; prev=""; for a in "$@"; do [ "$prev" = --match-head-commit ] && m="$a"; prev="$a"; done
 		[ -z "$m" ] || [ "$m" = "$(cat "$HEAD_FILE")" ] ;;
 	"pr comment") jq -Rsc '{body:.}' <<<"$body" >>"$COMMENTS_FILE" ;;
-	"api graphql") echo 9 ;; # the PR closes issue #9
+	"api graphql") [ -n "${GH_NO_CLOSES:-}" ] || echo 9 ;; # the PR closes issue #9 (GH_NO_CLOSES=1: its body lost the line)
 	"issue view") jq -n --rawfile l "$ISSUE_LABELS" '{labels:[$l|split("\n")[]|select(.!="")|{name:.}]}' | jq -r "$q" ;;
 	"api repos/"*) case "$*" in
 		*statuses*) echo success ;;
@@ -188,5 +188,20 @@ reset "$A"; echo size:chore >"$ISSUE_LABELS"
 check chore_ship_gate_only "PR=7 MERGED" "$(ship)"
 reset "$A" size:chore
 check "size:chore on the PR only (not the issue's design): no merge" "PR=7 BLOCKED head not approved" "$(ship)"
+
+# #1 (orca-bot-factory): ship closes the item itself, also when the PR body no longer says "Closes #<n>".
+closed() { grep -c "api -X PATCH repos/.*/issues/$1 -f state=closed -f state_reason=completed" "$LOG"; }
+reset "$A"; comment "$(mark check pass "$A")"
+check "#1 merged PR that closes #9: merge" "PR=7 MERGED" "$(ship)"
+check "...ship closes #9 itself" 1 "$(closed 9)"
+reset "$A"; comment "$(mark check pass "$A")"
+check "#1 body without Closes, branch factory/9-…: merge" "PR=7 MERGED" "$(GH_NO_CLOSES=1 ship)"
+check "...#9 closed from the branch name" 1 "$(closed 9)"
+reset "$A"; comment "$(mark check pass "$A")"
+check "#1 no Closes, not a factory branch: merge" "PR=7 MERGED" "$(GH_NO_CLOSES=1 GH_BRANCH=owner/tweak ship)"
+check "...no issue closed" 0 "$(grep -c 'state=closed' "$LOG")"
+reset "$B"; comment "$(mark check pass "$A")"
+check "#1 PR not merged: no merge" "PR=7 BLOCKED head not approved" "$(ship)"
+check "...issue left open" 0 "$(grep -c 'state=closed' "$LOG")"
 
 [ "$fails" -eq 0 ] && echo "PASS" || { echo "$fails failed"; exit 1; }
