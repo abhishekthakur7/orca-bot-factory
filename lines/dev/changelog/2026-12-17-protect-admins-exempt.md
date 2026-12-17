@@ -1,0 +1,1 @@
+- 2026-12-17 · owner (#2, follow-up) · the owner wants to keep pushing straight to main · branch protection now exempts admins by default (`FACTORY_PROTECT_ADMINS=0`); `1` binds them too · test `factory/tests/protect-branch-test.sh` · result after 5 runs: none yet

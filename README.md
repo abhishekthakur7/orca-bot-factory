@@ -116,9 +116,9 @@ orca plugin install ngoclinh93qt/orca-bot-metrics      # then again with --appro
 
 Proposals open for discussion. Comment on the issue before starting a PR.
 
-- [ ] [Make the hard rules hard with branch protection](https://github.com/ngoclinh93qt/orca-bot-factory/issues/2)
+- [x] [Make the hard rules hard with branch protection](https://github.com/ngoclinh93qt/orca-bot-factory/issues/2)
 - [x] [A weekly token budget per station](https://github.com/ngoclinh93qt/orca-bot-factory/issues/3)
-- [ ] [Builders push checkpoints during long builds](https://github.com/ngoclinh93qt/orca-bot-factory/issues/4)
+- [x] [Builders push checkpoints during long builds](https://github.com/ngoclinh93qt/orca-bot-factory/issues/4)
 - [x] [Hand off instead of resuming after a long pause](https://github.com/ngoclinh93qt/orca-bot-factory/issues/5)
 - [x] [Run a station as a Claude Code Projects thread (spike)](https://github.com/ngoclinh93qt/orca-bot-factory/issues/6): findings in [docs/projects-thread-spike.md](docs/projects-thread-spike.md), not wired in
 

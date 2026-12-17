@@ -3,14 +3,14 @@
 # cannot break them either. Classic branch protection on $FACTORY_BASE:
 #   - the "$FACTORY_STATUS_CONTEXT" status must be green (only gate.sh writes it), on a PR (no approvals needed: ship.sh merges);
 #   - no force-push, no deletion;
-#   - FACTORY_PROTECT_ADMINS=1 (default): the same for admins. The bots sign in to gh as the owner, so without it the rules bind
-#     no one. The owner then changes main through a PR too (factory/bin/gate.sh on the branch, then merge); 0 lets the owner's
-#     account, and so the bots, push straight to main.
+#   - admins are exempt by default (owner's choice, Dec 17): the owner can still push straight to main. The bots sign in to gh
+#     as the owner, so this exemption covers them too; the playbook and the scripts keep them on PRs.
+#     FACTORY_PROTECT_ADMINS=1 binds admins as well: the owner then changes main through a PR too (gate.sh, then merge).
 # FACTORY_PROTECT_BRANCH=0 skips this. A repository GitHub does not protect on its plan (a private repo on GitHub Free) or a
 # token without admin rights gets a warning and no change; setup goes on. Running it again sets the same rules again.
 . "$(dirname "$0")/lib.sh"
 [ "${FACTORY_PROTECT_BRANCH:-1}" = 1 ] || { echo "branch protection: skipped (FACTORY_PROTECT_BRANCH=${FACTORY_PROTECT_BRANCH})"; exit 0; }
-admins=false; [ "${FACTORY_PROTECT_ADMINS:-1}" != 1 ] || admins=true
+admins=false; [ "${FACTORY_PROTECT_ADMINS:-0}" != 1 ] || admins=true
 rules="$(jq -n --arg ctx "$FACTORY_STATUS_CONTEXT" --argjson admins "$admins" '{
 	required_status_checks: {strict: false, contexts: [$ctx]},
 	enforce_admins: $admins,
