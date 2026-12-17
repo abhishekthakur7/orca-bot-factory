@@ -31,11 +31,11 @@ check "requires the gate status" '["factory/checks"]' "$(sent .required_status_c
 check "...without making every branch merge main first" false "$(sent .required_status_checks.strict)"
 check "requires a PR, no approvals (ship.sh merges)" 0 "$(sent .required_pull_request_reviews.required_approving_review_count)"
 check "no force-push, no deletion" "false false" "$(sent .allow_force_pushes) $(sent .allow_deletions)"
-check "binds admins by default (the bots use the owner's account)" true "$(sent .enforce_admins)"
+check "admins exempt by default (owner's choice)" false "$(sent .enforce_admins)"
 check "says what it set" 1 "$(grep -c '^branch protection: main needs a PR' "$tmp/out")"
 
-check "FACTORY_PROTECT_ADMINS=0: exits 0" 0 "$(FACTORY_PROTECT_ADMINS=0 run)"
-check "...admins not bound" false "$(sent .enforce_admins)"
+check "FACTORY_PROTECT_ADMINS=1: exits 0" 0 "$(FACTORY_PROTECT_ADMINS=1 run)"
+check "...admins bound too" true "$(sent .enforce_admins)"
 
 check "FACTORY_PROTECT_BRANCH=0: exits 0" 0 "$(FACTORY_PROTECT_BRANCH=0 run)"
 check "...no call to GitHub" 0 "$(wc -l <"$LOG" | tr -d ' ')"

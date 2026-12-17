@@ -63,9 +63,10 @@ This creates the labels (`factory:ready`, `factory:check`, `design:ok`, `size:ch
 `project.env` in the shared state folder `.git/factory/` (never in a branch, so no PR can change it).
 Last, it protects the base branch on GitHub (`protect-branch.sh`): a change reaches it only through a PR
 whose head has a green `factory/checks` (no approvals needed, the Shipper merges), with no force-push or
-deletion. The rules bind admins too, because the bots use your `gh` account; your own changes then go
-through a PR as well (run `factory/bin/gate.sh` on the branch, then merge). `FACTORY_PROTECT_ADMINS=0`
-lets your account, and so the bots, push straight to the branch; `FACTORY_PROTECT_BRANCH=0` skips it.
+deletion. Admins are exempt, so you can still push straight to the branch; the bots use your `gh`
+account, so the exemption covers them too, and only the playbook keeps them on PRs.
+`FACTORY_PROTECT_ADMINS=1` binds admins as well (your own changes then go through a PR and
+`factory/bin/gate.sh`); `FACTORY_PROTECT_BRANCH=0` skips protection.
 A private repository on GitHub Free cannot be protected: setup warns and goes on.
 It is safe to run again. Moving a board from the older review/QA flow: `factory/bin/switch-lean.sh`
 prints what it would change, `--apply` does it.
