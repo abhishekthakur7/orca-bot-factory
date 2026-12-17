@@ -7,6 +7,7 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { configValues, EFFORTS, editStation, hashText, lineDiff, MODEL_LABELS, parseStations, rowProblems, SAFETY_KEYS, STAGES, type DiffLine, type Stage, type Station, type StationEdit } from './team'
 
 export type Env = {
   /** Where `~/.orca/bots` lives. */
@@ -148,8 +149,9 @@ export function readFactoryFile(repo: string, name: Editable): string | null {
   return read(path.join(repo, 'factory', name))
 }
 
-/** Problems with a station table: each row has 10 tab-separated columns and a known precheck. */
-export function stationProblems(text: string, repo?: string): string[] {
+/** Problems with a station table: each row has 10 tab-separated columns, a known precheck, a model chain of known
+ *  labels and an effort, and (when `bots` is given) a bot of the team. */
+export function stationProblems(text: string, repo?: string, bots?: readonly string[]): string[] {
   const out: string[] = []
   const keys = new Set<string>()
   text.split('\n').forEach((l, i) => {
@@ -161,13 +163,14 @@ export function stationProblems(text: string, repo?: string): string[] {
     if (c[5].trim().split(/\s+/).length !== 5) out.push(`line ${i + 1}: schedule "${c[5]}" needs 5 cron fields`)
     if (repo && c[7] !== '-' && !fs.existsSync(path.join(repo, 'factory', 'bin', c[7].split(' ')[0])))
       out.push(`line ${i + 1}: precheck ${c[7]} is not in factory/bin`)
+    for (const p of rowProblems(c, bots)) out.push(`line ${i + 1}: ${p}`)
   })
   return out
 }
 
-export function writeFactoryFile(repo: string, name: Editable, text: string): { ok: boolean; problems: string[] } {
+export function writeFactoryFile(repo: string, name: Editable, text: string, bots?: readonly string[]): { ok: boolean; problems: string[] } {
   if (!EDITABLE.includes(name)) return { ok: false, problems: ['not an editable file'] }
-  const problems = name === 'stations.tsv' ? stationProblems(text, repo) : []
+  const problems = name === 'stations.tsv' ? stationProblems(text, repo, bots) : []
   if (problems.length) return { ok: false, problems }
   const f = path.join(repo, 'factory', name)
   if (!fs.existsSync(f)) return { ok: false, problems: ['install the factory first'] }
@@ -347,4 +350,124 @@ export function startJob(env: Env, kind: JobKind, repo: string, onChange: (j: Jo
     onChange({ ...job })
   })
   return job
+}
+
+// ---------- the Team view ----------
+
+export type TeamMember = BotState & {
+  /** bots/<folder>/avatar.svg as a data URL, when there is one. */
+  avatar: string | null
+  /** Its stations in this repo's table, in table order. */
+  rows: Station[]
+}
+export type TeamView = {
+  repo: RepoInfo
+  stages: readonly Stage[]
+  bots: TeamMember[]
+  /** Rows whose bot is not in the team (shown apart, so nothing goes missing). */
+  orphans: Station[]
+  /** config.sh safety limits: shown, never edited here. */
+  limits: { key: string; value: string }[]
+  /** Fingerprint of stations.tsv as read; a save with an older one is refused. */
+  hash: string
+  /** Problems the table has now, as the Configure step would report them. */
+  problems: string[]
+  labels: readonly string[]
+  efforts: readonly string[]
+}
+
+function avatarOf(env: Env, folder: string): string | null {
+  const svg = read(path.join(env.src, 'bots', folder, 'avatar.svg'))
+  return svg && svg.length < 16_384 ? `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}` : null
+}
+
+export async function teamView(env: Env, repo: string): Promise<TeamView> {
+  const info = await repoInfo(repo)
+  if (!info.ok) throw Object.assign(new Error(info.problem ?? 'not a usable repository'), { code: 'invalid_params' })
+  if (!info.installed) throw Object.assign(new Error('install the factory first'), { code: 'invalid_params' })
+  const table = readFactoryFile(repo, 'stations.tsv') ?? ''
+  const rows = parseStations(table)
+  const names = team(env).map((b) => b.name)
+  const states = botStates(env, repo)
+  return {
+    repo: info,
+    stages: STAGES,
+    bots: states.map((b) => ({ ...b, avatar: avatarOf(env, b.folder), rows: rows.filter((r) => r.bot.toLowerCase() === b.name.toLowerCase()) })),
+    orphans: rows.filter((r) => !names.some((n) => n.toLowerCase() === r.bot.toLowerCase())),
+    limits: configValues(readFactoryFile(repo, 'config.sh') ?? '', SAFETY_KEYS),
+    hash: hashText(table),
+    problems: stationProblems(table, repo, names),
+    labels: MODEL_LABELS,
+    efforts: EFFORTS
+  }
+}
+
+export type StationChange = { ok: boolean; problems: string[]; diff: DiffLine[]; hash: string; conflict?: boolean }
+
+/** Checks one station's edit against the table as it is now, and with `apply` writes it. Refused when the file changed
+ *  since the panel read it (`hash`), when the edit leaves the table with a problem, or when it changes nothing. */
+export function changeStation(env: Env, repo: string, key: string, edit: StationEdit, hash: string, apply: boolean): StationChange {
+  const before = readFactoryFile(repo, 'stations.tsv')
+  if (before === null) return { ok: false, problems: ['install the factory first'], diff: [], hash: '' }
+  if (hashText(before) !== hash)
+    return { ok: false, conflict: true, problems: ['stations.tsv changed since the Team view read it; reload and edit again'], diff: [], hash: hashText(before) }
+  const after = editStation(before, key, edit)
+  const diff = lineDiff(before, after)
+  const names = team(env).map((b) => b.name)
+  // Only problems on the edited row block the save: an old problem elsewhere is the Configure step's to fix.
+  const row = diff.find((d) => d.kind === '+')?.line
+  const problems = stationProblems(after, repo, names).filter((p) => !row || p.startsWith(`line ${row}:`))
+  if (!diff.length) return { ok: false, problems: ['nothing changed'], diff, hash }
+  if (problems.length || !apply) return { ok: !problems.length, problems, diff, hash }
+  const f = path.join(repo, 'factory', 'stations.tsv')
+  fs.writeFileSync(f + '.tmp', after)
+  fs.renameSync(f + '.tmp', f)
+  return { ok: true, problems: [], diff, hash: hashText(after) }
+}
+
+// ---------- opening the Team view from elsewhere ----------
+
+/** Where Bot Metrics (or anything else on this machine) leaves "show this bot" for the Team view:
+ *  `<git common dir>/factory/team-focus.json` = `{ "bot": "Dinesh", "at": <ms> }`. Read once, then removed. */
+export const FOCUS_FILE = 'team-focus.json'
+const FOCUS_MS = 5 * 60_000
+
+export async function takeFocus(repos: string[], now = Date.now()): Promise<{ repo: string; bot: string | null } | null> {
+  let best: { repo: string; bot: string | null; at: number; file: string } | null = null
+  for (const repo of repos) {
+    const st = await stateDir(repo)
+    if (!st) continue
+    const file = path.join(st, FOCUS_FILE)
+    const raw = read(file)
+    if (raw === null) continue
+    try {
+      const j = JSON.parse(raw)
+      const at = Number(j.at)
+      if (now - at <= FOCUS_MS && (!best || at > best.at)) best = { repo, bot: typeof j.bot === 'string' ? j.bot.slice(0, 60) : null, at, file }
+      else if (now - at > FOCUS_MS) fs.rmSync(file, { force: true })
+    } catch {
+      fs.rmSync(file, { force: true })
+    }
+  }
+  if (!best) return null
+  fs.rmSync(best.file, { force: true })
+  return { repo: best.repo, bot: best.bot }
+}
+
+/** Shows one of this plugin's panels with `orca plugin open`, the one way Orca offers to show a panel from outside
+ *  it. The plugin's key comes from `orca plugin list` (an installed copy and a development folder differ). */
+export async function openPanel(env: Env, panel: string): Promise<{ opened: boolean; detail: string }> {
+  const list = await run(env.orca, ['plugin', 'list', '--json'])
+  let key = ''
+  try {
+    const j = JSON.parse(list.out)
+    const plugins: { pluginKey?: string; status?: string; panels?: { id?: string }[] }[] = j.result?.plugins ?? j.plugins ?? []
+    const mine = plugins.filter((p) => typeof p.pluginKey === 'string' && /(^|\.)bot-factory$/.test(p.pluginKey) && (p.panels ?? []).some((x) => x.id === panel))
+    key = (mine.find((p) => p.status === 'enabled') ?? mine[0])?.pluginKey ?? ''
+  } catch {
+    /* Orca not reachable */
+  }
+  if (!key) return { opened: false, detail: 'Bot Factory is not installed in this Orca, or Orca is not reachable.' }
+  const r = await run(env.orca, ['plugin', 'open', key, '--panel', panel, '--json'])
+  return { opened: r.code === 0, detail: r.code === 0 ? key : r.out.slice(0, 300) }
 }

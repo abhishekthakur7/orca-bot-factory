@@ -1,5 +1,6 @@
 // The panel <-> worker contract, declared once: plugin/panel.tsx and plugin/worker.ts both read it.
-import type { BotState, Check, Editable, Job, JobKind, Live, RepoInfo } from './core'
+import type { BotState, Check, Editable, Job, JobKind, Live, RepoInfo, StationChange, TeamView } from './core'
+import type { StationEdit } from './team'
 export {}
 
 export type Overview = {
@@ -24,6 +25,15 @@ declare module 'orca' {
     'bots.prompt': { output: { prompt: string } }
     'bots.applySouls': { output: { applied: string[]; skipped: string[] } }
     'live.pause': { input: { repo: string; paused: boolean }; output: Live }
+    /** The Team view: every bot with its stations, by stage, and the safety limits (read-only). `repo` defaults to
+     *  the repository last chosen in either panel. */
+    'team.get': { input: { repo?: string }; output: TeamView | null }
+    /** One station's new schedule, model chain, effort or precheck: the diff and problems, written only with `apply`. */
+    'team.station': { input: { repo: string; key: string; edit: StationEdit; hash: string; apply?: boolean }; output: StationChange }
+    /** A "show this bot" another plugin left for the Team view (Bot Metrics' canvas), taken once. */
+    'team.focus': { output: { repo: string; bot: string | null } | null }
+    /** Shows the Team panel (from the setup panel's button). */
+    'team.open': { output: { opened: boolean; detail: string } }
   }
   interface PluginPanelEvents {
     'job.changed': Job
