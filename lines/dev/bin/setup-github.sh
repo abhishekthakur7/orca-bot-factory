@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Run once: creates labels, the GitHub Project (Stage field) and the digest issue; writes project.env in the shared state dir (.git/factory, #225).
+# Run once: creates labels, the GitHub Project (Stage field) and the digest issue; writes project.env in the shared state dir (.git/factory, #225);
+# protects the base branch (protect-branch.sh, #2).
 # Needs the project scope:  gh auth refresh -s project
 . "$(dirname "$0")/lib.sh"
 label() { gh label create "$1" -R "$FACTORY_REPO" --color "$2" --description "$3" --force >/dev/null; }
@@ -82,3 +83,4 @@ FACTORY_OPT_NEEDS_HUMAN=$(opt "Needs you")
 FACTORY_DIGEST_ISSUE=$FACTORY_DIGEST_ISSUE
 ENV
 echo "project #$FACTORY_PROJECT_NUMBER · digest issue #$FACTORY_DIGEST_ISSUE · $env"
+"$(dirname "$0")/protect-branch.sh"
