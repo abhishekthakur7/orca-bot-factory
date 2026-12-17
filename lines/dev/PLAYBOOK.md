@@ -18,7 +18,7 @@ Exceptions: product UI strings and localisation files keep their own language; q
 
 ## The bot team (Orca Bots, shared by every project)
 
-Bots live in `~/.orca/bots/<name>` and work for every project. A bot's SOUL.md describes only its role (in English, not tied to the bot's name): craft principles, method, limits, and how it runs in Orca. The table below is the only place that ties bot names to roles; everything specific to this project lives in the repo: this file, `factory/config.sh`, and `factory/roles/<station>.md` (the project's notes for each role).
+Bots live in `~/.orca/bots/<name>` and work for every project, so a bot's `MEMORY.md` and `memory/*.md` reach every project's runs: a lesson about one project goes to `memory/<project>/` (the souls' Memory rule, checked by `factory/bin/memory-check.sh`, #7). A bot's SOUL.md describes only its role (in English, not tied to the bot's name): craft principles, method, limits, and how it runs in Orca. The table below is the only place that ties bot names to roles; everything specific to this project lives in the repo: this file, `factory/config.sh`, and `factory/roles/<station>.md` (the project's notes for each role).
 
 **One job per bot, done deeply.** A bot does only its own role; work that belongs to another role is handed to the bot holding it (`orca orchestration send --to bot:<Name> --type handoff`), never done on its behalf. Every change to the project's code, config or docs starts as an issue shaped by Monica (Navigator) and goes through the gates; when the owner asks any bot in chat for a change, that bot passes the owner's words to Monica. No bot reads a secret's value or moves a secret from the Keychain into a file. Soul sources and the research behind them: `~/.orca/souls/` (belongs to no project).
 
@@ -228,7 +228,7 @@ Files growing too large, duplication, areas nobody touches, Core/Body boundary v
 
 **Factory freeze (lean flow, 2026-12-07).** No bot edits `factory/` (scripts, playbook, roles, config, schedule). Changes to the factory come only from the owner or from Claude working with the owner, at most once a week, in one batch. Bots that see a factory problem open a `factory:idea` issue with the evidence (`runs.jsonl` lines, logs); it waits for that weekly batch. Monica never moves such an issue to `ready`.
 
-1. Read the last 7 days of `$STATE/runs.jsonl`, issues and PRs labelled `factory:feedback`, and the daily summaries; clean old worktrees with `factory/bin/bot-cleanup.sh`.
+1. Read the last 7 days of `$STATE/runs.jsonl`, issues and PRs labelled `factory:feedback`, and the daily summaries; clean old worktrees with `factory/bin/bot-cleanup.sh`; run `factory/bin/memory-check.sh` (#7): it lists lines in the bots' shared memory (`~/.orca/bots/<name>/MEMORY.md` and `memory/*.md`) that name this project. Edit no memory: list them in the weekly report for the owner, who moves each to `memory/<project>/` or rewords it.
 2. Find root causes: an ambiguous design, a missing rule, a script bug, an unsuitable model, missing context.
 3. Write each as **one** `factory:idea` + `from:improver` issue: the root cause, the evidence, the proposed change and how to measure it. Never edit `factory/` and never hand it to a builder: the owner and Claude decide them in the weekly batch. Bot souls are not in the repo either: a soul change is a proposal too.
 4. Feedback handled: reply in a comment, remove the `factory:feedback` label.
