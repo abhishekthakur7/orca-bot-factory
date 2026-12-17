@@ -120,4 +120,24 @@ rm "$fakebin/gitleaks" "$tmp/repo/.git/factory/logs/errors.log" 2>/dev/null || t
 check "clean branch: gate passes" 0 "$(run)"
 check "clean branch: no false error lines in errors.log" 0 "$(cat "$tmp/repo/.git/factory/logs/errors.log" 2>/dev/null | grep -c gate.sh)"
 check "clean branch: remote has the branch" yes "$(remote_has)"
+# 8. A merge of main brings in main's own lines, here a fixture with a fake key that main already has: not a finding, only
+# what the merge itself adds counts (#1, a branch that merges main or upstream history used to fail on it).
+git --git-dir="$tmp/remote.git" update-ref -d refs/heads/factory/test 2>/dev/null
+git checkout -q main; echo "token = \"$marker\"" >fixture.txt; git add fixture.txt; git commit -qm "fixture on main"; git push -q origin main 2>/dev/null
+git checkout -q factory/test; echo own >own.txt; git add own.txt; git commit -qm own; git merge -q --no-edit main
+check "merge of main with its fixture: gate passes" 0 "$(run)"
+check "merge of main with its fixture: no finding in the output" 0 "$(grep -c 'secret found' "$tmp/out")"
+# 8b. The same merge with a key added by hand in the merge commit is still stopped.
+git --git-dir="$tmp/remote.git" update-ref -d refs/heads/factory/test 2>/dev/null; git reset -q --hard HEAD~1
+git merge -q --no-ff --no-commit main >/dev/null 2>&1; echo "token = \"$marker\"" >evil3.txt; git add evil3.txt; git commit -qm "merge main, hand edit"
+check "merge of main with a hand-added key: gate fails" 1 "$(run)"; clean_check "merge of main/hand edit"
+names "merge of main/hand edit" key-assignment evil3.txt
+# 8c. A git without --remerge-diff (before 2.36) falls back to -m: it says so, and still stops the hand-added key.
+printf '#!/bin/sh
+for a in "$@"; do [ "$a" != --remerge-diff ] || { echo "fatal: unrecognized argument: --remerge-diff" >&2; exit 128; }; done
+exec %s "$@"
+' "$(command -v git)" >"$fakebin/git"; chmod +x "$fakebin/git"
+check "old git, hand-added key: gate fails" 1 "$(run)"; clean_check "old git/hand edit"
+check "old git: the scan log says -m is used" 1 "$(grep -c 'has no --remerge-diff' "$(sed -n 's/^GATE=.* LOG=//p' "$tmp/out")")"
+rm "$fakebin/git"
 [ "$fails" -eq 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

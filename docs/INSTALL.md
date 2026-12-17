@@ -61,6 +61,12 @@ factory/bin/setup-github.sh
 This creates the labels (`factory:ready`, `factory:check`, `design:ok`, `size:chore|small|large`,
 `risk:*`…), a GitHub Project with a **Stage** field, and a pinned digest issue. It writes the IDs to
 `project.env` in the shared state folder `.git/factory/` (never in a branch, so no PR can change it).
+Last, it protects the base branch on GitHub (`protect-branch.sh`): a change reaches it only through a PR
+whose head has a green `factory/checks` (no approvals needed, the Shipper merges), with no force-push or
+deletion. The rules bind admins too, because the bots use your `gh` account; your own changes then go
+through a PR as well (run `factory/bin/gate.sh` on the branch, then merge). `FACTORY_PROTECT_ADMINS=0`
+lets your account, and so the bots, push straight to the branch; `FACTORY_PROTECT_BRANCH=0` skips it.
+A private repository on GitHub Free cannot be protected: setup warns and goes on.
 It is safe to run again. Moving a board from the older review/QA flow: `factory/bin/switch-lean.sh`
 prints what it would change, `--apply` does it.
 

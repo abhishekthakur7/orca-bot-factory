@@ -99,7 +99,7 @@ run_words() { # station result ref
 	esac
 	case "$r" in
 	claimed|claimed-rework) outcome=claimed ;; noship) outcome=changes ;; fail|deps-error) outcome=failed ;;
-	skipped-deps|wip-full|lease-*|skip-grace|skip-limited|wait-slot) outcome=skipped ;; yielded) outcome=released ;; escalated) outcome=handed-off ;;
+	skipped-deps|wip-full|lease-*|skip-grace|skip-limited|skip-budget|wait-slot) outcome=skipped ;; yielded) outcome=released ;; escalated) outcome=handed-off ;;
 	needs-mouse|stuck) outcome=needs-human ;;
 	opened|moved|pass|changes|failed|blocked|merged|dispatched|skipped|stale|released|dropped|handed-off|needs-human) outcome="$r" ;;
 	*) outcome=info ;;
