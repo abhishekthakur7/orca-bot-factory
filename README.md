@@ -46,7 +46,7 @@ The repo has an **engine** shared by every line of work, and **lines**, each a p
 git clone https://github.com/ngoclinh93qt/orca-bot-factory ~/orca-bot-factory
 ~/orca-bot-factory/install.sh --line dev /path/to/your-repo   # then edit factory/config.sh and stations.tsv
 cd /path/to/your-repo
-gh auth refresh -s project && factory/bin/setup-github.sh      # labels, board, digest issue
+gh auth refresh -s project && factory/bin/setup-github.sh      # labels, board, digest issue, branch protection
 # create the nine bots in Orca, copy their souls and claude-settings.json from bots/
 factory/bin/setup-bots.sh                                      # one scheduler, every 5 minutes
 ```
@@ -72,7 +72,7 @@ steps, for a repository Orca already knows.
    lets only you create bots, so the panel gives you a prompt to paste into any bot's chat: it offers
    one card per missing bot, and you press **Create bot** on each. **Apply souls** then writes each
    bot's SOUL.md (the old one is kept as SOUL.orig.md).
-5. **GitHub**: `setup-github.sh` (labels, board, digest issue).
+5. **GitHub**: `setup-github.sh` (labels, board, digest issue, and branch protection on the base branch: a PR with a green gate, no force-push; set `FACTORY_PROTECT_BRANCH=0` in `config.sh` to skip).
 6. **Go live**: once `factory/` is committed and pushed, `setup-bots.sh` creates the one Nhịp
    automation. **Pause** and **Resume** stop and restart dispatching.
 
