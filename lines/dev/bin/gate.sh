@@ -3,11 +3,20 @@
 # writes the commit status "factory/checks" to GitHub. Only this script may write the status.
 # The gate judges the PR's tree with origin/main's rules: lib.sh hands a copy started from a worktree to $STATE/bin/gate.sh
 # (ledger.sh), which runs origin/main's gate.sh, and verify.sh is read from that same main commit, never from the PR branch.
+# gate.sh --checkpoint (#4): a builder's work in progress, before its PR exists. The same secret scan, then the push; no
+# verify.sh and no status, so a lost run or machine loses at most one step. Refused once the branch has an open PR: a new
+# commit there needs the whole gate.
 . "$(dirname "$0")/lib.sh"
 cd "$REPO_ROOT"
+checkpoint=""; [ "${1:-}" != --checkpoint ] || checkpoint=1
 branch="$(git rev-parse --abbrev-ref HEAD)"
 [ "$branch" != "$FACTORY_BASE" ] || die "do not run the gate on $FACTORY_BASE; use gate-main.sh"
 [ -z "$(git status --porcelain --untracked-files=no)" ] || die "uncommitted changes"
+if [ -n "$checkpoint" ]; then
+	open="$(gh pr list -R "$FACTORY_REPO" --head "$branch" --state open --json number --jq '.[0].number // empty')" \
+		|| die "could not read whether $branch has an open PR; checkpoint not pushed"
+	[ -z "$open" ] || die "PR #$open is open on $branch: a checkpoint would move its head without a gate status. Run factory/bin/gate.sh instead."
+fi
 sha="$(git rev-parse HEAD)"
 log="$STATE_DIR/logs/gate-${sha:0:12}.log"
 # Gate failed: copy the (masked) log to its own file named by SHA and failure time so a rerun does not overwrite it. Keeps the newest 20.
@@ -89,9 +98,10 @@ scan_secrets() {
 scan_rc=0; scan_secrets >"$log" 2>&1 || scan_rc=$?
 if [ "$scan_rc" -ne 0 ]; then
 	reason=secret; [ "$scan_rc" -ne 1 ] && reason=scanner
-	kept="$(keep_fail_log)"; log_run gate "$sha" "fail:$reason" 0 "scanner=$scanner $kept"; echo "GATE=fail:$reason (not pushed) LOG=$kept"; tail -40 "$log"; exit 1
+	kept="$(keep_fail_log)"; log_run gate "$sha" "fail:$reason" 0 "scanner=$scanner $kept"; echo "GATE=fail:$reason (not pushed${checkpoint:+, checkpoint}) LOG=$kept"; tail -40 "$log"; exit 1
 fi
 push_branch "$branch"
+if [ -n "$checkpoint" ]; then log_run gate "$sha" checkpoint 0 "scanner=$scanner $branch"; echo "CHECKPOINT=pushed $branch ${sha:0:12}"; exit 0; fi
 post() { gh api -X POST "repos/$FACTORY_REPO/statuses/$sha" -f state="$1" -f context="$FACTORY_STATUS_CONTEXT" -f description="$2" >/dev/null; }
 post pending "verify.sh running on the machine"
 fail=""

@@ -9,7 +9,7 @@ tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 marker="sk-$(printf 'Q%.0s' {1..24})"   # built at run time so this file holds no fake secret itself
 fails=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: expected '$2', got '$3'"; fails=$((fails+1)); fi; }
-gh() { return 0; }; export -f gh
+gh() { [ "$1 ${2:-}" != "pr list" ] || [ -z "${GH_OPEN_PR:-}" ] || echo "$GH_OPEN_PR"; return 0; }; export -f gh
 
 git init -q --bare "$tmp/remote.git"
 git clone -q "$tmp/remote.git" "$tmp/repo" 2>/dev/null
@@ -140,4 +140,21 @@ exec %s "$@"
 check "old git, hand-added key: gate fails" 1 "$(run)"; clean_check "old git/hand edit"
 check "old git: the scan log says -m is used" 1 "$(grep -c 'has no --remerge-diff' "$(sed -n 's/^GATE=.* LOG=//p' "$tmp/out")")"
 rm "$fakebin/git"
+# 9. Checkpoints (#4): gate.sh --checkpoint scans and pushes a builder's work in progress, with no verify.sh and no status.
+run_cp() { PATH="$fakebin:$PATH" bash factory/bin/gate.sh --checkpoint >"$tmp/out" 2>&1; echo $?; }
+git --git-dir="$tmp/remote.git" update-ref -d refs/heads/factory/test 2>/dev/null; git reset -q --hard main
+echo "step one" >wip.txt; git add wip.txt; git commit -qm "step one"
+check "checkpoint, clean: exits 0" 0 "$(run_cp)"
+check "checkpoint: says it pushed" 1 "$(grep -c '^CHECKPOINT=pushed factory/test' "$tmp/out")"
+check "checkpoint: remote has the work" "$(git rev-parse HEAD)" "$(git --git-dir="$tmp/remote.git" rev-parse -q --verify refs/heads/factory/test)"
+check "checkpoint: verify.sh not run, no gate status" "0 0" "$(grep -c 'tools/dev/verify.sh' "$tmp"/repo/.git/factory/logs/gate-"$(git rev-parse --short=12 HEAD)".log) $(grep -c '^GATE=' "$tmp/out")"
+check "checkpoint: run log line" checkpoint "$(tail -1 "$tmp/repo/.git/factory/runs.jsonl" | jq -r .result)"
+echo "token = \"$marker\"" >leak2.txt; git add leak2.txt; git commit -qm "step two, with a key"
+check "checkpoint with a key: exits 1" 1 "$(run_cp)"
+check "checkpoint with a key: remote keeps the earlier step" "$(git rev-parse HEAD~1)" "$(git --git-dir="$tmp/remote.git" rev-parse -q --verify refs/heads/factory/test)"
+check "checkpoint with a key: no marker in the output" 0 "$(grep -c "$marker" "$tmp/out")"
+git reset -q --hard HEAD~1; echo "step two" >>wip.txt; git commit -qam "step two"
+check "checkpoint once a PR is open: refused" 1 "$(export GH_OPEN_PR=42; run_cp)"
+check "...says to run the whole gate" 1 "$(grep -c 'PR #42 is open' "$tmp/out")"
+check "...nothing pushed" "$(git rev-parse HEAD~1)" "$(git --git-dir="$tmp/remote.git" rev-parse -q --verify refs/heads/factory/test)"
 [ "$fails" -eq 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

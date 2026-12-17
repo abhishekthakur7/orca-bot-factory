@@ -15,7 +15,7 @@ check() { # name expected actual
 }
 ago() { date -u -v-"$1"H +%FT%TZ; }
 
-# Fake gh over $FIX: {items:[{number, pr, lane, claimed, branch?, sha?, body?, committed?}], branches:[...]}.
+# Fake gh over $FIX: {items:[{number, pr, lane, claimed, branch?, sha?, body?, committed?}], branches:[{name, sha, committed}]}.
 # Items at building are those with "claimed"; "pr" items are open PRs.
 gh() {
 	local q="" prev="" a url=""
@@ -26,19 +26,22 @@ gh() {
 	*"/pulls?state=open"*) jq '[.items[]|select(.pr)|{number, head:{ref:.branch, sha:.sha}, body}]' "$FIX" ;;
 	*"/events"*) n="$(cut -d/ -f5 <<<"$url")"
 		jq --argjson n "$n" '[.items[]|select(.number==$n)|{event:"labeled", label:{name:"factory:building"}, created_at:.claimed}]' "$FIX" ;;
-	*"/git/matching-refs/heads/"*) jq --arg p "${url##*/heads/}" '[.branches[]|select(startswith($p))]' "$FIX" ;;
-	*"/commits/"*) jq --arg s "${url##*/}" '.items[]|select(.sha==$s)|{commit:{committer:{date:.committed}}}' "$FIX" ;;
+	*"/git/matching-refs/heads/"*) jq --arg p "${url##*/heads/}" '[.branches[]|select(.name|startswith($p))|{ref:("refs/heads/"+.name), object:{sha}}]' "$FIX" ;;
+	*"/commits/"*) jq --arg s "${url##*/}" '(.items + .branches)[]|select(.sha==$s)|{commit:{committer:{date:.committed}}}' "$FIX" | head -c 10000 | jq -s '.[0]' ;;
 	*) echo "fake gh: unknown '$*'" >&2; return 1 ;;
 	esac | jq -r "$q"
 }
 export -f gh
 
 jq -n --arg o4 "$(ago 4)" --arg o5 "$(ago 5)" --arg o2 "$(ago 2)" --arg o1 "$(ago 1)" '{
-	branches: ["factory/3-has-branch", "factory/10-pr", "factory/11-pr", "factory/12-pr", "factory/13-pr"],
+	branches: [{name:"factory/3-has-branch", sha:"b3", committed:$o4}, {name:"factory/6-checkpoint", sha:"b6", committed:$o1},
+		{name:"factory/10-pr", sha:"s10", committed:$o5}, {name:"factory/11-pr", sha:"s11", committed:$o5},
+		{name:"factory/12-pr", sha:"s12", committed:$o1}, {name:"factory/13-pr", sha:"s13", committed:$o5}],
 	items: [
 		{number:1, lane:"sonnet", claimed:$o4},
 		{number:2, lane:"opus", claimed:$o4},
-		{number:3, lane:"sonnet", claimed:$o4},
+		{number:3, lane:"sonnet", claimed:$o5},
+		{number:6, lane:"sonnet", claimed:$o4},
 		{number:4, lane:"sonnet", claimed:$o4},
 		{number:5, lane:"sonnet", claimed:$o2},
 		{number:40, pr:true, lane:"sonnet", branch:"feature-x", sha:"s40", body:"Fixes #4", committed:$o5},
@@ -49,16 +52,18 @@ jq -n --arg o4 "$(ago 4)" --arg o5 "$(ago 5)" --arg o2 "$(ago 2)" --arg o1 "$(ag
 	]}' >"$FIX"
 found() { "$bin/dead-claims.sh" "$@" 2>&1 | cut -d: -f1 | sort | paste -sd, -; }
 
-# No lease: K1 (issues 1, 2; K4 both lanes) and K5 (PRs 10, 11) are dead. K2: 3 has a branch, 4 has an open PR (Fixes #4).
+# No lease: K1 (issues 1, 2; K4 both lanes) and K5 (PRs 10, 11) are dead. K2: 4 has an open PR (Fixes #4).
 # K3: 5 was claimed 2 h ago. K6: PR 12 has a commit after the claim, PR 13 was claimed 2 h ago.
-check "K1-K6 without a lease" "issue 1 sonnet,issue 2 opus,pr 10 sonnet,pr 11 opus" "$(found)"
+# Checkpoints (#4): 3's pushed branch has had no commit for 4 h, so it is dead too; 6 pushed a checkpoint 1 h ago, so it lives.
+check "K1-K6 without a lease" "issue 1 sonnet,issue 2 opus,issue 3 sonnet,pr 10 sonnet,pr 11 opus" "$(found)"
+check "#4 the dead checkpoint branch is named in the reason" 1 "$("$bin/dead-claims.sh" 2>&1 | grep -c '^issue 3 sonnet: .*pushed branch has had no commit')"
 "$bin/dead-claims.sh" >/dev/null 2>&1; check "dead claims exit 0" 0 "$?"
 # K6: a live opus build lease leaves the opus lane alone (issue 2 and PR 11).
 echo '{"at":1}' >"$state/nhip/build-opus.lease"
-check "K6 live lease" "issue 1 sonnet,pr 10 sonnet" "$(found)"
+check "K6 live lease" "issue 1 sonnet,issue 3 sonnet,pr 10 sonnet" "$(found)"
 # K5/K1 return: one stage.sh call each, PR to rework, issue to ready (K7: the lane's claim.sh takes rework and ready again).
 : >"$CALLS"; found --return >/dev/null
-check "K5/K1 return" "issue 1 ready,pr 10 rework" "$(sort "$CALLS" | paste -sd, -)"
+check "K5/K1 return" "issue 1 ready,issue 3 ready,pr 10 rework" "$(sort "$CALLS" | paste -sd, -)"
 # Nothing dead → exit 1, nothing returned.
 echo '{"at":1}' >"$state/nhip/build-sonnet.lease"; : >"$CALLS"
 "$bin/dead-claims.sh" --return >/dev/null 2>&1; check "none exit 1" 1 "$?"
