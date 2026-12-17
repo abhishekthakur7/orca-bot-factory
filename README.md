@@ -75,9 +75,22 @@ steps, for a repository Orca already knows.
 6. **Go live**: once `factory/` is committed and pushed, `setup-bots.sh` creates the one Nhịp
    automation. **Pause** and **Resume** stop and restart dispatching.
 
+A second panel, **Bot Factory · Team**, shows the whole team at once: one row per bot (its face, role
+and whether it has its factory soul), one column per stage (Plan, Build, Check, Ship, Ops), and in each
+cell the bot's stations with their schedule in words, "when there is work" for stations with a precheck,
+and the model chain they fall back through. A strip below shows when each scheduled station runs in the
+day, and the safety limits in `factory/config.sh` (rounds, protected paths, how many PRs and runs at
+once) are shown but not edited. Click a station to change its schedule, model chain, effort or precheck:
+you see the line-by-line change in `factory/stations.tsv` before it is saved, the same checks as step 3
+run first (the bot must be in `bots/team.json`, each model label one the factory knows), and a save is
+refused if the file changed since you opened it. Runs use the change once `factory/` is committed and
+merged. Renaming or adding bots and changing the workflow stay in the files for now. Bot Metrics' canvas
+opens this panel, on one bot when you click its name.
+
 ```sh
 orca plugin install ngoclinh93qt/orca-bot-factory      # then again with --approve <fingerprint>
 orca plugin open ngoclinh93qt.bot-factory --panel bot-factory
+orca plugin open ngoclinh93qt.bot-factory --panel team
 ```
 
 The plugin runs this repository's scripts on your machine as you (it is a `trusted-worker`), and
