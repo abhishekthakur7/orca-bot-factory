@@ -451,7 +451,7 @@
       <div class="stat"><b>${inOrca}/${S.d.board.bots.length}</b><span>bots in Orca</span></div>
       <div class="stat"><b>${S.d.board.columns.length}</b><span>columns</span></div>
     </div>
-    <div class="agentbar" title="${esc(AGENT_HINT)}">Default agent for every bot ${agentSeg(defaultAgentOf(rows), 'allAgent')}${defaultAgentOf(rows) === 'mixed' ? ' <span>mixed now: each bot\'s drawer sets its own</span>' : ''}</div>${board()}${dayStrip()}${limits(v)}`
+    <div class="agentbar" title="${esc(AGENT_HINT)}">Default agent for every bot ${agentSeg(defaultAgentOf(rows), 'allAgent')}${defaultAgentOf(rows) === 'mixed' ? ' <span>some bots start on another agent; each bot\'s drawer shows its own</span>' : ''}</div>${board()}${dayStrip()}${limits(v)}`
     $('main').innerHTML = html
     if (!keepDrawer) drawer()
     saveBar()
@@ -513,7 +513,12 @@
     const a = new Set(rows.filter((r) => r.chain !== 'script:-').map((r) => { const c = chainOf(r.chain); return c.length ? agentOf(c[0].label) : '' }))
     return a.size === 1 ? [...a][0] : a.size ? 'mixed' : ''
   }
-  const agentSeg = (cur, act) => `<div class="seg">${AGENTS.map(([id, n]) => `<button data-act="${act}" data-v="${id}" class="${cur === id ? 'on' : ''}">${n}</button>`).join('')}</div>`
+  // The first agent (Claude Code, on the Claude subscription) is the recommended one, and it shows as chosen while the
+  // stations have no single default yet ('mixed' or none). A choice the stations already carry is shown as it is.
+  const agentSeg = (cur, act) => {
+    const on = cur === '' || cur === 'mixed' ? AGENTS[0][0] : cur
+    return `<div class="seg">${AGENTS.map(([id, n], i) => `<button data-act="${act}" data-v="${id}" class="${on === id ? 'on' : ''}" title="${i ? '' : 'Recommended: runs on the Claude subscription, no per-token bill'}">${n}${i ? '' : ' <small>(recommended)</small>'}</button>`).join('')}</div>`
+  }
   const AGENT_HINT = 'The first model runs; when it hits a limit the next one does. Claude Code stops at the Claude account\'s 5-hour/weekly limit, Codex at its own. OMP runs Claude on your Anthropic API key (~/.omp/.env), billed per token and never limited, so models after an OMP link do not run.'
   function cronHint(c) {
     const f = fires(c)
@@ -567,7 +572,7 @@
         ${field('Role', txt('b-role', b.role))}
         ${field('Purpose', `<textarea id="b-purpose">${esc(b.purpose)}</textarea>`, 'What the bot is for; the setup panel uses it when it offers to create the bot in Orca.')}
         ${field('Folder', txt('b-folder', b.folder, 'class="mono"'), 'bots/&lt;folder&gt; in the plugin holds its SOUL.md and avatar, when there is one.')}
-        ${field('Default agent', agentSeg(defaultAgentOf(mineRows), 'botAgent'), mineRows.length ? `Applies to this bot's ${mineRows.length} model station${mineRows.length === 1 ? '' : 's'}${defaultAgentOf(mineRows) === 'mixed' ? ' (now mixed)' : ''}: each station runs that agent first, on the same model. Save to apply it to the bot.` : 'This bot has no model station yet.')}
+        ${field('Default agent', agentSeg(defaultAgentOf(mineRows), 'botAgent'), mineRows.length ? `Applies to this bot's ${mineRows.length} model station${mineRows.length === 1 ? '' : 's'}${defaultAgentOf(mineRows) === 'mixed' ? ' (some start on another agent now)' : ''}: each station runs that agent first, on the same model. Save to apply it to the bot.` : 'This bot has no model station yet.')}
         <div class="two"><button class="btn" data-act="botUp" ${bi ? '' : 'disabled'}>Move up</button><button class="btn" data-act="botDown" ${bi < S.d.board.bots.length - 1 ? '' : 'disabled'}>Move down</button></div>
       </div>
       <footer><button class="btn danger" data-act="rmBot">${n ? `Remove bot and its ${n} station${n === 1 ? '' : 's'}` : 'Remove bot'}</button><span class="sp"></span><button class="btn pri" data-act="close">Done</button></footer>`

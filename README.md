@@ -93,7 +93,8 @@ Everything on the board can be changed, then saved at once:
   turn it into a script station.
 - **Agents**: each model in a station's chain says which agent runs it: **Claude Code** (the Claude account, stops at
   its 5-hour/weekly limit), **OMP** (Claude on your Anthropic API key, billed per token and never limited) or **Codex**.
-  **Default agent** picks which one runs first, for one station (its drawer), one bot (the bot's drawer: all its
+  **Default agent** picks which one runs first (Claude Code is recommended and shown as chosen until the stations have
+  one default; a choice already in `stations.tsv` is shown as it is, and an update of the factory keeps that table), for one station (its drawer), one bot (the bot's drawer: all its
   stations) or every bot (above the board). Between Claude Code and OMP the model keeps its tier (`opus:opus` ⇄
   `omp:anthropic/claude-opus-5-5`); the other models stay as fallbacks, so switching back undoes it.
 
