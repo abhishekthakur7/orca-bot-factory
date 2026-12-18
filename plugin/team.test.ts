@@ -1,6 +1,6 @@
 // The Team view's table model: parsing, the checks on a row, an edit of one station, the diff and the cron words.
 import { assert, test } from 'orca/testing'
-import { configValues, cronWords, editStation, hashText, lineDiff, parseChain, parseStations, rowProblems, stageOf } from './team'
+import { boardProblems, columnOf, configValues, cronWords, DEFAULT_COLUMNS, editStation, hashText, lineDiff, parseChain, parseStations, rowProblems, slug, stageOf, textDiff, writeTable } from './team'
 
 const T = [
   '# comment\tstays',
@@ -64,4 +64,33 @@ test('reads the safety limits of config.sh', () => {
     { key: 'FACTORY_PROTECTED_PATHS', value: 'factory/ .github/' },
     { key: 'FACTORY_TZ', value: 'Asia/Ho_Chi_Minh' }
   ])
+})
+
+test('writes the editor rows into the table: kept rows keep their bytes, removed rows go, new rows follow the last station', () => {
+  const rows = parseStations(T).map((s) => ({ orig: s.key, key: s.key, bot: s.bot, name: s.name, chain: s.chainText, effort: s.effort, cron: s.cron, grace: s.grace, precheck: s.precheck, section: s.section, task: s.task }))
+  assert.equal(writeTable(T, rows), T)
+  const next = rows.filter((r) => r.key !== 'check').map((r) => (r.key === 'digest' ? { ...r, key: 'digest-night', cron: '0 23 * * *' } : r))
+  next.push({ key: 'post', bot: 'Jared', name: 'Post', chain: 'sonnet:sonnet , haiku:haiku', effort: 'low', cron: '0 9 * * 1', grace: '', precheck: '-', section: 'jared', task: '-' } as (typeof rows)[number])
+  const after = writeTable(T, next)
+  assert.deepEqual(after.split('\n'), [
+    '# comment\tstays',
+    T.split('\n')[1],
+    'digest-night\tLaurie\tDigest\tscript:-\t-\t0 23 * * *\t720\t-\tshipper\tdigest.sh',
+    'post\tJared\tPost\tsonnet:sonnet,haiku:haiku\tlow\t0 9 * * 1\t-\t-\tjared\t-',
+    ''
+  ])
+  assert.throws(() => writeTable(T, [{ ...next[0], task: 'a\tb' }]), /tabs/)
+  const d = textDiff(T, after)
+  assert.deepEqual(d.map((x) => x.kind + x.line), ['-3', '-4', '+3', '+4'])
+})
+
+test('places stations in columns and checks a board', () => {
+  const board = { bots: [{ name: 'A', folder: 'a', role: '', purpose: '' }], columns: DEFAULT_COLUMNS, place: { x: 'ops' } }
+  assert.equal(columnOf(board, 'x', 'builder-opus'), 'ops')
+  assert.equal(columnOf(board, 'y', 'builder-opus'), 'build')
+  assert.equal(columnOf({ columns: [{ id: 'only', name: 'Only', note: '', color: 'blu' }], place: {} }, 'y', 'builder-opus'), 'only')
+  assert.deepEqual(boardProblems(board), [])
+  const bad = boardProblems({ bots: [{ name: 'A', folder: 'a', role: '', purpose: '' }, { name: 'a', folder: 'a', role: '', purpose: '' }], columns: [{ id: 'X', name: '', note: '', color: 'gold' }], place: { k: 'nope' } })
+  assert.equal(bad.length, 5, bad.join('\n'))
+  assert.equal(slug('Big Head'), 'big-head')
 })

@@ -1,6 +1,6 @@
 // The panel <-> worker contract, declared once: plugin/panel.tsx and plugin/worker.ts both read it.
-import type { BotState, Check, Editable, Job, JobKind, Live, RepoInfo, StationChange, TeamView } from './core'
-import type { StationEdit } from './team'
+import type { BotState, Check, Editable, Job, JobKind, Live, RepoInfo, StationChange, TeamChange, TeamView } from './core'
+import type { Board, RowEdit, StationEdit } from './team'
 export {}
 
 export type Overview = {
@@ -30,6 +30,9 @@ declare module 'orca' {
     'team.get': { input: { repo?: string }; output: TeamView | null }
     /** One station's new schedule, model chain, effort or precheck: the diff and problems, written only with `apply`. */
     'team.station': { input: { repo: string; key: string; edit: StationEdit; hash: string; apply?: boolean }; output: StationChange }
+    /** The whole board: every station row (added, removed, changed), the team and the columns. Checks and diffs it; with
+     *  `apply` writes factory/stations.tsv and factory/team.json and hands the table to the running scheduler at once. */
+    'team.save': { input: { repo: string; rows: RowEdit[]; board: Board; hash: string; boardHash: string; apply?: boolean }; output: TeamChange }
     /** A "show this bot" another plugin left for the Team view (Bot Metrics' canvas), taken once. */
     'team.focus': { output: { repo: string; bot: string | null } | null }
     /** Shows the Team panel (from the setup panel's button). */

@@ -33,6 +33,14 @@ B="$FACTORY_DIR/bin"; M="$FACTORY_MAIN_CHECKOUT"; P="$(basename "$M")"; TZ_="${F
 ORCA="${ORCA:-/Applications/Orca.app/Contents/Resources/bin/orca}"
 SLOT="${SLOT:-$HOME/.orca/bin/slot.sh}"
 TABLE="${FACTORY_STATIONS:-$FACTORY_DIR/stations.tsv}"
+# A table saved in the Team panel runs at once (live/stations.tsv, written by the Bot Factory plugin), until main has it: used while
+# main's table is still the blob it was saved over (live/stations.base); dropped once main has the same table, or moved on.
+LIVE="$STATE_DIR/live"
+if [ -z "${FACTORY_STATIONS:-}" ] && [ -s "$LIVE/stations.tsv" ]; then
+	if cmp -s "$LIVE/stations.tsv" "$TABLE"; then rm -rf "$LIVE"
+	elif [ "$(git hash-object "$TABLE" 2>/dev/null)" = "$(head -1 "$LIVE/stations.base" 2>/dev/null)" ]; then TABLE="$LIVE/stations.tsv"
+	else echo "$(date -u +%FT%TZ) main changed stations.tsv after the Team panel's save; running main's table" >>"$N/error.log"; rm -rf "$LIVE"; fi
+fi
 NOW="${TICK_NOW:-$(date +%s)}"
 BUDGET="${TICK_BUDGET:-90}" # seconds from TICK_T0; stations not reached wait for the next tick (Nhịp's precheck has 120 seconds)
 rm -f "$N/.alarm"

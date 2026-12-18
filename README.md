@@ -77,17 +77,29 @@ steps, for a repository Orca already knows.
 6. **Go live**: once `factory/` is committed and pushed, `setup-bots.sh` creates the one Nhịp
    automation. **Pause** and **Resume** stop and restart dispatching.
 
-A second panel, **Bot Factory · Team**, shows the whole team at once: one row per bot (its face, role
-and whether it has its factory soul), one column per stage (Plan, Build, Check, Ship, Ops), and in each
-cell the bot's stations with their schedule in words, "when there is work" for stations with a precheck,
-and the model chain they fall back through. A strip below shows when each scheduled station runs in the
-day, and the safety limits in `factory/config.sh` (rounds, protected paths, how many PRs and runs at
-once) are shown but not edited. Click a station to change its schedule, model chain, effort or precheck:
-you see the line-by-line change in `factory/stations.tsv` before it is saved, the same checks as step 3
-run first (the bot must be in `bots/team.json`, each model label one the factory knows), and a save is
-refused if the file changed since you opened it. Runs use the change once `factory/` is committed and
-merged. Renaming or adding bots and changing the workflow stay in the files for now. Bot Metrics' canvas
-opens this panel, on one bot when you click its name.
+A second panel, **Bot Factory · Team**, shows the whole team at once and is its editor: one row per bot (its face, role
+and whether Orca has it with its factory soul), one column per stage of the workflow, and in each cell the bot's
+stations with their schedule in words, "when there is work" for stations with a precheck, and the model chain they fall
+back through. A strip below shows when each scheduled station runs in the day; the safety limits in `factory/config.sh`
+(rounds, protected paths, how many PRs and runs at once) are shown but not edited.
+
+Everything on the board can be changed, then saved at once:
+
+- **Bots**: add a bot, rename it (its stations move with it), change its role and purpose, reorder or remove it (with
+  its stations). A new bot still has to be created in Orca under the same name (the setup panel, step 4).
+- **Columns**: rename a column, change its note and color, move it left or right, add one or remove one.
+- **Stations**: add one in any cell (`+ station`), drag it to another bot or column, duplicate or remove it, and change
+  every field of its row: name, key, bot, schedule, model chain, effort, precheck, PLAYBOOK section, task, grace, or
+  turn it into a script station.
+
+Nothing is written until **Review & save**: it runs the same checks as step 3 (each bot in the team, model labels the
+factory knows, 5-field schedules, prechecks in `factory/bin`, unique keys), shows the line-by-line change to
+`factory/stations.tsv` and `factory/team.json` (the team, the columns and which column a station sits in), and is
+refused if either file changed since you opened it. **Save and apply now** writes both files and hands the table to
+the running scheduler: Nhịp runs `factory/` from `origin/<base>`, so the saved table also goes to
+`<git dir>/factory/live/stations.tsv`, which `tick.sh` uses from its next tick (within 5 minutes). Once main has the
+same table the copy is dropped; if main's table moves on first, main wins and the copy is dropped. Commit `factory/`
+and merge it to keep the change. Bot Metrics' canvas opens this panel, on one bot when you click its name.
 
 ```sh
 orca plugin install ngoclinh93qt/orca-bot-factory      # then again with --approve <fingerprint>
