@@ -48,6 +48,7 @@
 
   /* summary strip */
   .stats { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .agentbar { margin-bottom: 12px; }
   .stat { background: var(--pn); border: 1px solid var(--line); border-radius: 10px; padding: 7px 12px; min-width: 96px; }
   .stat b { display: block; font-size: 18px; font-weight: 650; letter-spacing: -0.02em; }
   .stat span { font-size: 11.5px; color: var(--mu); }
@@ -115,7 +116,9 @@
   .f .hint { font-size: 11.5px; color: var(--mu); margin-top: 4px; }
   .f input[type=text] { width: 100%; font-family: var(--mono); }
   .presets { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
-  .link { display: grid; grid-template-columns: 22px 104px 1fr auto; gap: 6px; align-items: center; margin-bottom: 6px; }
+  .link { display: grid; grid-template-columns: 22px 104px 84px 1fr auto; gap: 6px; align-items: center; margin-bottom: 6px; }
+  .link .solo { grid-column: span 2; }
+  .agentbar { display: inline-flex; align-items: center; gap: 6px; color: var(--mu); font-size: 12px; }
   .link .no { font-size: 11px; color: var(--mu); text-align: center; }
   .link .ops { display: flex; gap: 2px; }
   .ro { font-size: 12px; color: var(--tx2); background: var(--pn2); border: 1px dashed var(--line2); border-radius: 8px; padding: 7px 9px; }
@@ -184,8 +187,21 @@
   const $ = (id) => document.getElementById(id)
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
   const COLV = { vio: 'var(--vio)', blu: 'var(--blu)', yel: 'var(--yel)', grn: 'var(--grn)', tea: 'var(--tea)', org: 'var(--org)', pnk: 'var(--pnk)', red: 'var(--red)' }
-  const MODELC = { opus: 'var(--org)', sonnet: 'var(--blu)', haiku: 'var(--tea)', fable: 'var(--pnk)', codex: 'var(--grn)', script: 'var(--mu)' }
-  const MODELN = { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku', fable: 'Fable', codex: 'GPT', script: 'script' }
+  const MODELC = { opus: 'var(--org)', sonnet: 'var(--blu)', haiku: 'var(--tea)', fable: 'var(--pnk)', codex: 'var(--grn)', omp: 'var(--vio)', script: 'var(--mu)' }
+  const MODELN = { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku', fable: 'Fable', codex: 'GPT', omp: 'OMP', script: 'script' }
+  // The agent a chain link runs on (tick.sh): codex on Codex, omp on OMP (an Anthropic API key, billed per token and never
+  // limited), every other label on Claude Code (the Claude account, which stops at its 5-hour/weekly limit).
+  const AGENTS = [['claude', 'Claude Code'], ['omp', 'OMP'], ['codex', 'Codex']]
+  const AGENTN = Object.fromEntries(AGENTS)
+  const TIERS = ['opus', 'sonnet', 'haiku', 'fable']
+  // OMP needs a full model id: the newest of each tier, used when a Claude link moves to OMP and no station names one yet.
+  const OMP_IDS = { opus: 'anthropic/claude-opus-5-5', sonnet: 'anthropic/claude-sonnet-5-5', haiku: 'anthropic/claude-haiku-5-5', fable: 'anthropic/claude-fable-5-2' }
+  const agentOf = (label) => (label === 'codex' || label === 'omp' ? label : 'claude')
+  function tierOf(l) {
+    if (TIERS.includes(l.label)) return l.label
+    const m = /(opus|sonnet|haiku|fable)/.exec(String(l.model))
+    return m ? m[1] : 'opus'
+  }
   const CLOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>'
   const PRESETS = [['every 5 min', '*/5 * * * *'], ['hourly 8–23h', '20 8-23 * * *'], ['daily 9:00', '0 9 * * *'], ['9:00 + 17:00', '0 9,17 * * *'], ['Mon 9:00', '0 9 * * 1'], ['Fri 18:00', '0 18 * * 5']]
   const FIELDS = ['key', 'bot', 'name', 'chain', 'effort', 'cron', 'grace', 'precheck', 'section', 'task']
@@ -271,7 +287,7 @@
   const ini = (n) => String(n || '?').split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase()
   const avatarOf = (name) => { const b = S.view.bots.find((x) => x.name.toLowerCase() === String(name).toLowerCase()); return b && b.avatar }
   const face = (name) => { const a = avatarOf(name); return a ? `<img src="${a}" alt="">` : `<span class="ini">${esc(ini(name))}</span>` }
-  const chip = (l) => `<span class="m" style="--mc:${MODELC[l.label] || 'var(--red)'}" title="${esc(l.label + ':' + l.model)}">${esc(MODELN[l.label] || l.label)}</span>`
+  const chip = (l) => `<span class="m" style="--mc:${MODELC[l.label] || 'var(--red)'}" title="${esc(`${l.label}:${l.model} · runs on ${AGENTN[agentOf(l.label)]}`)}">${esc(l.label === 'omp' ? `OMP ${MODELN[tierOf(l)]}` : MODELN[l.label] || l.label)}</span>`
   function chainHtml(r) {
     if (r.chain === 'script:-') return `<span class="m" style="--mc:var(--mu)" title="no model: runs ${esc(r.task)}">script · no tokens</span>`
     const c = chainOf(r.chain)
@@ -434,7 +450,8 @@
       <div class="stat"><b>${rows.filter((r) => /^\*\/\d+ /.test(r.cron)).length}</b><span>every few minutes</span></div>
       <div class="stat"><b>${inOrca}/${S.d.board.bots.length}</b><span>bots in Orca</span></div>
       <div class="stat"><b>${S.d.board.columns.length}</b><span>columns</span></div>
-    </div>${board()}${dayStrip()}${limits(v)}`
+    </div>
+    <div class="agentbar" title="${esc(AGENT_HINT)}">Default agent for every bot ${agentSeg(defaultAgentOf(rows), 'allAgent')}${defaultAgentOf(rows) === 'mixed' ? ' <span>mixed now: each bot\'s drawer sets its own</span>' : ''}</div>${board()}${dayStrip()}${limits(v)}`
     $('main').innerHTML = html
     if (!keepDrawer) drawer()
     saveBar()
@@ -460,6 +477,44 @@
     const best = Object.entries(n).sort((a, b) => b[1] - a[1])[0]
     return best ? best[0] : label
   }
+  // The same tier on another agent: opus:opus ⇄ omp:anthropic/claude-opus-5-5; codex keeps its own model.
+  function onAgent(l, agent) {
+    if (agentOf(l.label) === agent) return { ...l }
+    const t = tierOf(l)
+    if (agent === 'codex') return { label: 'codex', model: usual('codex') === 'codex' ? 'gpt-6.3-astra' : usual('codex') }
+    if (agent === 'claude') return { label: t, model: usual(t) }
+    const seen = S.d.rows.flatMap((r) => chainOf(r.chain)).find((x) => x.label === 'omp' && tierOf(x) === t)
+    return { label: 'omp', model: seen ? seen.model : OMP_IDS[t] }
+  }
+  // Make `agent` the station's default, keeping every model as a fallback where it can, so switching back undoes it.
+  // Claude Code ⇄ OMP: the first Claude-family model keeps its tier; a link of that tier on the agent moves to the front,
+  // else that link moves to the agent (opus:opus → omp:anthropic/claude-opus-5-5) and to the front.
+  // Codex: a codex link moves to the front, else one is added in front.
+  function setDefaultAgent(r, agent) {
+    if (r.chain === 'script:-') return
+    const c = chainOf(r.chain)
+    if (!c.length || agentOf(c[0].label) === agent) return
+    let first
+    if (agent === 'codex') {
+      const j = c.findIndex((l) => l.label === 'codex')
+      first = j >= 0 ? c.splice(j, 1)[0] : onAgent(c[0], 'codex')
+    } else {
+      const i = c.findIndex((l) => l.label !== 'codex')
+      const base = i >= 0 ? c[i] : c[0]
+      const j = c.findIndex((l) => agentOf(l.label) === agent && tierOf(l) === tierOf(base))
+      first = j >= 0 ? c.splice(j, 1)[0] : onAgent(c.splice(i >= 0 ? i : 0, i >= 0 ? 1 : 0)[0] || base, agent)
+    }
+    const out = [first]
+    for (const l of c) if (!out.some((x) => x.label === l.label && x.model === l.model)) out.push(l)
+    r.chain = out.map((l) => `${l.label}:${l.model}`).join(',')
+  }
+  // The default agent of some stations: 'claude' | 'omp' | 'codex', '' for none, 'mixed' when they differ.
+  function defaultAgentOf(rows) {
+    const a = new Set(rows.filter((r) => r.chain !== 'script:-').map((r) => { const c = chainOf(r.chain); return c.length ? agentOf(c[0].label) : '' }))
+    return a.size === 1 ? [...a][0] : a.size ? 'mixed' : ''
+  }
+  const agentSeg = (cur, act) => `<div class="seg">${AGENTS.map(([id, n]) => `<button data-act="${act}" data-v="${id}" class="${cur === id ? 'on' : ''}">${n}</button>`).join('')}</div>`
+  const AGENT_HINT = 'The first model runs; when it hits a limit the next one does. Claude Code stops at the Claude account\'s 5-hour/weekly limit, Codex at its own. OMP runs Claude on your Anthropic API key (~/.omp/.env), billed per token and never limited, so models after an OMP link do not run.'
   function cronHint(c) {
     const f = fires(c)
     if (!f) return 'not a 5-field cron schedule'
@@ -483,11 +538,16 @@
         ${field('Key', txt('s-key', r.key, 'class="mono"'), 'Names the lease and state files; lowercase letters, digits and -. Changing it starts the station afresh.')}
         ${field('Runs', `<div class="seg"><button data-act="kind" data-v="model" class="${script ? '' : 'on'}">A bot on a model</button><button data-act="kind" data-v="script" class="${script ? 'on' : ''}">A script (no tokens)</button></div>`)}
         ${field('Schedule', txt('s-cron', r.cron, 'class="mono"') + `<div class="presets">${PRESETS.map((p) => `<button class="btn sm" data-act="preset" data-v="${esc(p[1])}">${esc(p[0])}</button>`).join('')}</div>`, `<span id="s-cron-h">${esc(cronHint(r.cron))}</span> · in ${esc(tz())}`)}
-        ${script ? '' : field('Models, in order of preference', chain.map((l, k) => `<div class="link"><span class="no">${k + 1}</span>
-            <select data-act="label" data-k="${k}">${v.labels.map((x) => `<option value="${x}" ${x === l.label ? 'selected' : ''}>${esc(MODELN[x] || x)} (${x})</option>`).join('')}</select>
-            <input type="text" data-act="model" data-k="${k}" value="${esc(l.model)}" spellcheck="false" placeholder="model id">
-            <span class="ops"><button class="btn sm" data-act="up" data-k="${k}" ${k ? '' : 'disabled'} title="Prefer it">↑</button><button class="btn sm" data-act="rmLink" data-k="${k}" ${chain.length > 1 ? '' : 'disabled'} title="Remove">✕</button></span></div>`).join('') +
-            `<button class="btn sm" data-act="addLink">Add a fallback model</button>`, 'When a model or the Claude account hits its limit, the next one runs. codex runs on Codex, the rest on Claude.')}
+        ${script ? '' : field('Default agent', agentSeg(defaultAgentOf([r]), 'stAgent'), 'Which agent runs this station first: a fallback on that agent moves to the front, else the first model moves to it.')}
+        ${script ? '' : field('Models, in order of preference', chain.map((l, k) => {
+            const ag = agentOf(l.label)
+            const tier = ag === 'codex' ? '' : `<select data-act="tier" data-k="${k}" title="Model">${TIERS.map((x) => `<option value="${x}" ${x === tierOf(l) ? 'selected' : ''}>${MODELN[x]}</option>`).join('')}</select>`
+            return `<div class="link"><span class="no">${k + 1}</span>
+            <select data-act="agent" data-k="${k}" title="Agent">${AGENTS.map(([id, n]) => `<option value="${id}" ${id === ag ? 'selected' : ''}>${n}</option>`).join('')}</select>
+            ${tier}<input type="text" data-act="model" data-k="${k}" value="${esc(l.model)}" spellcheck="false" placeholder="model id"${tier ? '' : ' class="solo"'}>
+            <span class="ops"><button class="btn sm" data-act="up" data-k="${k}" ${k ? '' : 'disabled'} title="Prefer it">↑</button><button class="btn sm" data-act="rmLink" data-k="${k}" ${chain.length > 1 ? '' : 'disabled'} title="Remove">✕</button></span></div>`
+          }).join('') +
+            `<button class="btn sm" data-act="addLink">Add a fallback model</button>`, AGENT_HINT)}
         ${script ? '' : field('Effort', `<select id="s-effort">${v.efforts.map((x) => `<option ${x === r.effort ? 'selected' : ''}>${x}</option>`).join('')}</select>`)}
         ${field('Precheck', txt('s-pre', r.precheck, 'class="mono" list="dl-pre"') + `<datalist id="dl-pre"><option value="-">${v.prechecks.map((p) => `<option value="${esc(p)}">`).join('')}</datalist>`, 'A command in factory/bin; exit 0 means there is work. <span class="mono">-</span> runs every slot.')}
         ${field('Playbook section', txt('s-sec', r.section, 'class="mono" list="dl-sec"') + `<datalist id="dl-sec">${v.sections.map((p) => `<option value="${esc(p)}">`).join('')}</datalist>`, 'The PLAYBOOK.md section the bot follows (brief.sh prints it). A new section needs its text in factory/PLAYBOOK.md.')}
@@ -499,6 +559,7 @@
   function botDrawer(bi) {
     const b = S.d.board.bots[bi]
     const n = S.d.rows.filter((r) => r.bot.toLowerCase() === b.name.toLowerCase()).length
+    const mineRows = S.d.rows.filter((r) => r.bot.toLowerCase() === b.name.toLowerCase() && r.chain !== 'script:-')
     const st = state(b.name)
     return `<header>${face(b.name)}<div style="flex:1;min-width:0"><b>${esc(b.name || 'New bot')}</b><div class="mu" style="font-size:11.5px">${n} station${n === 1 ? '' : 's'}${st && st.home ? ' · in Orca' : ' · not in Orca yet'}</div></div><button class="btn sm" data-act="close">Close</button></header>
       <div class="body">
@@ -506,6 +567,7 @@
         ${field('Role', txt('b-role', b.role))}
         ${field('Purpose', `<textarea id="b-purpose">${esc(b.purpose)}</textarea>`, 'What the bot is for; the setup panel uses it when it offers to create the bot in Orca.')}
         ${field('Folder', txt('b-folder', b.folder, 'class="mono"'), 'bots/&lt;folder&gt; in the plugin holds its SOUL.md and avatar, when there is one.')}
+        ${field('Default agent', agentSeg(defaultAgentOf(mineRows), 'botAgent'), mineRows.length ? `Applies to this bot's ${mineRows.length} model station${mineRows.length === 1 ? '' : 's'}${defaultAgentOf(mineRows) === 'mixed' ? ' (now mixed)' : ''}: each station runs that agent first, on the same model. Save to apply it to the bot.` : 'This bot has no model station yet.')}
         <div class="two"><button class="btn" data-act="botUp" ${bi ? '' : 'disabled'}>Move up</button><button class="btn" data-act="botDown" ${bi < S.d.board.bots.length - 1 ? '' : 'disabled'}>Move down</button></div>
       </div>
       <footer><button class="btn danger" data-act="rmBot">${n ? `Remove bot and its ${n} station${n === 1 ? '' : 's'}` : 'Remove bot'}</button><span class="sp"></span><button class="btn pri" data-act="close">Done</button></footer>`
@@ -630,6 +692,7 @@
         S.panel = { kind: 'bot', i: S.d.board.bots.length - 1 }
         return render()
       }
+      case 'allAgent': for (const x of S.d.rows) setDefaultAgent(x, el.dataset.v); return render()
       case 'addSt': ev.stopPropagation(); return addStation(el.dataset.bot, el.dataset.col)
       case 'discard': S.d = JSON.parse(S.base); S.panel = null; S.toast = null; return render()
       case 'review': return review(false)
@@ -650,6 +713,7 @@
       const b = S.d.board.bots[p.i]
       const bots = S.d.board.bots
       if (a === 'botUp' && p.i > 0) { [bots[p.i - 1], bots[p.i]] = [bots[p.i], bots[p.i - 1]]; p.i--; return render() }
+      if (a === 'botAgent') { for (const x of S.d.rows) if (x.bot.toLowerCase() === b.name.toLowerCase()) setDefaultAgent(x, el.dataset.v); return render() }
       if (a === 'botDown' && p.i < bots.length - 1) { [bots[p.i + 1], bots[p.i]] = [bots[p.i], bots[p.i + 1]]; p.i++; return render() }
       if (a === 'rmBot') {
         S.d.rows = S.d.rows.filter((x) => x.bot.toLowerCase() !== b.name.toLowerCase())
@@ -667,9 +731,14 @@
       }
       const chain = chainOf(r.chain)
       const put = () => { r.chain = chain.map((l) => `${l.label}:${l.model}`).join(','); render() }
+      if (a === 'stAgent') { setDefaultAgent(r, el.dataset.v); return render() }
       if (a === 'up' && k > 0) { [chain[k - 1], chain[k]] = [chain[k], chain[k - 1]]; return put() }
       if (a === 'rmLink') { chain.splice(k, 1); return put() }
-      if (a === 'addLink') { const label = S.view.labels.find((x) => !chain.some((l) => l.label === x)) || 'opus'; chain.push({ label, model: usual(label) }); return put() }
+      if (a === 'addLink') {
+        const label = S.view.labels.find((x) => !chain.some((l) => l.label === x)) || 'opus'
+        chain.push(agentOf(label) === 'claude' ? { label, model: usual(label) } : onAgent(chain[0] || { label: 'opus', model: 'opus' }, label))
+        return put()
+      }
       if (a === 'dup') {
         const c = { ...r, key: uniqueKey(r.key), name: r.name + ' (copy)' }
         delete c.orig
@@ -694,7 +763,13 @@
       if (t.id === 's-bot') r.bot = t.value
       else if (t.id === 's-col') S.d.board.place[r.key] = t.value
       else if (t.id === 's-effort') r.effort = t.value
-      else if (t.dataset.act === 'label') { const c = chainOf(r.chain); c[Number(t.dataset.k)] = { label: t.value, model: usual(t.value) }; r.chain = c.map((l) => `${l.label}:${l.model}`).join(',') }
+      else if (t.dataset.act === 'agent' || t.dataset.act === 'tier') {
+        const c = chainOf(r.chain), k = Number(t.dataset.k)
+        if (t.dataset.act === 'agent') c[k] = onAgent(c[k], t.value)
+        else if (c[k].label === 'omp') c[k] = onAgent({ label: t.value, model: t.value }, 'omp')
+        else c[k] = { label: t.value, model: usual(t.value) }
+        r.chain = c.map((l) => `${l.label}:${l.model}`).join(',')
+      }
       else return
       return render()
     }
