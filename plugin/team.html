@@ -127,6 +127,42 @@
   .done { color: var(--grn); font-size: 12px; }
   .drawer footer { padding: 10px 14px; border-top: 1px solid var(--line); display: flex; gap: 8px; align-items: center; }
   .note { font-size: 11.5px; color: var(--mu); }
+
+  /* editing: the board is the editor; nothing is written until Save */
+  .hd .ops, .who .ops { display: none; gap: 2px; margin-left: auto; }
+  .hd:hover .ops, .who:hover .ops { display: inline-flex; }
+  .hd .ops + small { display: none; }
+  .hd:hover small { display: none; }
+  .ib { border: 1px solid var(--line); background: var(--pn); border-radius: 6px; padding: 0 6px; font-size: 11px; line-height: 18px; cursor: pointer; color: var(--tx2); text-transform: none; letter-spacing: 0; font-weight: 500; }
+  .ib:hover { color: var(--tx); border-color: var(--line2); }
+  .ib:disabled { opacity: 0.4; cursor: default; }
+  .hd.add, .who.add { color: var(--mu); cursor: pointer; justify-content: center; }
+  .hd.add:hover, .who.add:hover { color: var(--blu); }
+  .who.add { align-items: center; font-weight: 600; font-size: 12.5px; }
+  .who { cursor: pointer; }
+  .cell .plus { display: none; border: 1px dashed var(--line2); background: transparent; border-radius: 8px; color: var(--mu); font-size: 11.5px; padding: 3px; cursor: pointer; }
+  .cell:hover .plus { display: block; }
+  .cell .plus:hover { color: var(--blu); border-color: var(--blu); }
+  .cell.over { background: color-mix(in srgb, var(--blu) 14%, transparent) !important; }
+  .tile.new { border-style: dashed; }
+  .tile.chg .nm::before { content: "●"; color: var(--org); font-size: 9px; margin-right: 2px; }
+  .savebar { position: sticky; bottom: 0; display: none; align-items: center; gap: 10px; padding: 9px 16px; background: var(--pn); border-top: 1px solid var(--line2); box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.18); z-index: 4; }
+  .savebar.on { display: flex; }
+  .savebar b { color: var(--org); }
+  .toast { margin: 0 0 12px; padding: 8px 12px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--grn) 45%, transparent); color: var(--grn); background: color-mix(in srgb, var(--grn) 8%, transparent); }
+  .toast.warn { color: var(--org); border-color: color-mix(in srgb, var(--org) 45%, transparent); background: color-mix(in srgb, var(--org) 8%, transparent); }
+  .f textarea { width: 100%; min-height: 72px; background: var(--pn); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: inherit; color: inherit; outline: none; resize: vertical; }
+  .f textarea:focus { border-color: var(--blu); }
+  .f select { width: 100%; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .sw { display: flex; gap: 6px; }
+  .sw button { width: 22px; height: 22px; border-radius: 6px; border: 2px solid transparent; background: var(--c); cursor: pointer; }
+  .sw button.on { border-color: var(--tx); }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { border: 0; background: var(--pn); padding: 4px 12px; cursor: pointer; color: var(--tx2); }
+  .seg button.on { background: var(--blu); color: #fff; }
+  .danger { color: var(--red) !important; border-color: color-mix(in srgb, var(--red) 40%, transparent) !important; }
+  .rv h4 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--tx2); }
 </style>
 </head>
 <body>
@@ -135,26 +171,31 @@
   <select id="repo" title="Repository"></select>
   <span id="pills"></span>
   <span class="sp"></span>
-  <button class="btn" id="reload" title="Read stations.tsv again">Reload</button>
+  <button class="btn" id="reload" title="Read stations.tsv and team.json again">Reload</button>
 </div>
 <div class="scroll" id="main"><div class="msg">Reading the team…</div></div>
+<div class="savebar" id="savebar"></div>
 <aside class="drawer" id="drawer"></aside>
 <script>
-  // Bot Factory's Team view. Talks only to this plugin's worker: repos.list, team.get, team.station, team.focus.
-  // It changes one station's schedule, model chain, effort or precheck in factory/stations.tsv, after showing the diff.
+  // Bot Factory's Team view. Talks only to this plugin's worker: repos.list, team.get, team.save, team.focus.
+  // The board is an editor: bots (rows), columns (the workflow's stages) and stations (tiles) are changed in a draft here,
+  // then Save shows the change to factory/stations.tsv and factory/team.json, writes both, and hands the table to the
+  // running scheduler, which uses it from its next tick.
   const $ = (id) => document.getElementById(id)
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
-  const STAGEC = { Plan: 'var(--vio)', Build: 'var(--blu)', Check: 'var(--yel)', Ship: 'var(--grn)', Ops: 'var(--tea)' }
+  const COLV = { vio: 'var(--vio)', blu: 'var(--blu)', yel: 'var(--yel)', grn: 'var(--grn)', tea: 'var(--tea)', org: 'var(--org)', pnk: 'var(--pnk)', red: 'var(--red)' }
   const MODELC = { opus: 'var(--org)', sonnet: 'var(--blu)', haiku: 'var(--tea)', fable: 'var(--pnk)', codex: 'var(--grn)', script: 'var(--mu)' }
   const MODELN = { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku', fable: 'Fable', codex: 'GPT', script: 'script' }
-  const STAGE_NOTE = { Plan: 'shape issues', Build: 'ready → PR', Check: 'one check per PR', Ship: 'merge · release', Ops: 'scheduled jobs' }
   const CLOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>'
   const PRESETS = [['every 5 min', '*/5 * * * *'], ['hourly 8–23h', '20 8-23 * * *'], ['daily 9:00', '0 9 * * *'], ['9:00 + 17:00', '0 9,17 * * *'], ['Mon 9:00', '0 9 * * 1'], ['Fri 18:00', '0 18 * * 5']]
+  const FIELDS = ['key', 'bot', 'name', 'chain', 'effort', 'cron', 'grace', 'precheck', 'section', 'task']
 
-  const S = { repos: [], repo: '', view: null, err: '', focus: '', edit: null }
-  // Bot Metrics names a bot by its folder ("big-head", "gilfoyle (Ubuntu)"); the team by its name ("Big Head").
+  // view: what the worker read. d: the draft being edited. base: the draft as read, to tell what changed.
+  // panel: the drawer ({ kind: 'station', i } | { kind: 'bot', i } | { kind: 'col', i } | { kind: 'review', result }).
+  const S = { repos: [], repo: '', view: null, err: '', toast: null, focus: '', d: null, base: '', panel: null, drag: null }
   const botKey = (s) => String(s || '').replace(/\(.*\)/, '').toLowerCase().replace(/[^a-z0-9]/g, '')
   const same = (a, b) => botKey(a) !== '' && botKey(a) === botKey(b)
+  const clone = (x) => JSON.parse(JSON.stringify(x))
 
   function call(name, input, timeoutMs) {
     const o = window.orca
@@ -163,42 +204,100 @@
   }
   const errText = (e) => (e && (e.code ? e.code + ': ' : '') + (e.message || e)) || 'That did not work.'
 
-  async function load(repo) {
+  function fromView(v) {
+    const all = v.bots.flatMap((b) => b.rows).concat(v.orphans).sort((a, b) => a.line - b.line)
+    const rows = all.map((st) => { const r = { orig: st.key }; for (const f of FIELDS) r[f] = f === 'chain' ? st.chainText : st[f]; return r })
+    const place = {}
+    for (const st of all) place[st.key] = st.column
+    return { rows, board: { bots: clone(v.board.bots), columns: clone(v.board.columns), place } }
+  }
+  async function load(repo, keepToast) {
     S.err = ''
+    if (!keepToast) S.toast = null
     try {
       S.view = await call('team.get', repo ? { repo } : {}, 60000)
-      if (S.view) S.repo = S.view.repo.path
+      if (S.view) { S.repo = S.view.repo.path; S.d = fromView(S.view); S.base = JSON.stringify(S.d) }
     } catch (e) {
       S.err = errText(e)
       S.view = null
     }
+    S.panel = null
     render()
+  }
+  const dirty = () => S.d && JSON.stringify(S.d) !== S.base
+  function changes() {
+    if (!S.d) return 0
+    const b = JSON.parse(S.base)
+    const byOrig = new Map(b.rows.map((r) => [r.orig, r]))
+    let n = 0
+    for (const r of S.d.rows) { const o = r.orig && byOrig.get(r.orig); if (!o || FIELDS.some((f) => o[f] !== r[f]) || (S.d.board.place[r.key] !== b.board.place[r.orig])) n++ }
+    n += b.rows.filter((r) => !S.d.rows.some((x) => x.orig === r.orig)).length
+    if (JSON.stringify(S.d.board.bots) !== JSON.stringify(b.board.bots)) n++
+    if (JSON.stringify(S.d.board.columns) !== JSON.stringify(b.board.columns)) n++
+    return n
+  }
+
+  // ---------- the draft's stations, as the board draws them ----------
+  function stageOf(section) {
+    if (section.startsWith('builder')) return 'build'
+    if (['checker', 'reviewer', 'qa', 'qa-mouse'].includes(section)) return 'check'
+    if (section === 'shipper') return 'ship'
+    if (['navigator', 'triage', 'stuck', 'architect', 'designer', 'design-lead'].includes(section)) return 'plan'
+    return 'ops'
+  }
+  function columnOf(r) {
+    const ids = S.d.board.columns.map((c) => c.id)
+    const p = S.d.board.place[r.key]
+    if (p && ids.includes(p)) return p
+    const s = stageOf(r.section || '')
+    return ids.includes(s) ? s : ids[0]
+  }
+  function chainOf(text) {
+    if (text === 'script:-') return [{ label: 'script', model: '-' }]
+    const out = []
+    for (const part of String(text).split(',')) { const i = part.indexOf(':'); if (i <= 0) return []; out.push({ label: part.slice(0, i).trim(), model: part.slice(i + 1).trim() }) }
+    return out
+  }
+  const colById = (id) => S.d.board.columns.find((c) => c.id === id)
+  const colColor = (id) => COLV[(colById(id) || {}).color] || 'var(--mu)'
+  function isNew(r) { return !r.orig }
+  function isChanged(r) {
+    if (!r.orig) return false
+    const o = JSON.parse(S.base).rows.find((x) => x.orig === r.orig)
+    return !o || FIELDS.some((f) => o[f] !== r[f]) || S.d.board.place[r.key] !== JSON.parse(S.base).board.place[r.orig]
   }
 
   // ---------- small pieces ----------
-  const ini = (n) => n.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase()
-  const face = (b) => (b.avatar ? `<img src="${b.avatar}" alt="">` : `<span class="ini">${esc(ini(b.name))}</span>`)
-  const chip = (l) => `<span class="m" style="--mc:${MODELC[l.label] || 'var(--mu)'}" title="${esc(l.label + ':' + l.model)}">${esc(MODELN[l.label] || l.label)}</span>`
-  function chainHtml(st) {
-    if (st.script) return `<span class="m" style="--mc:var(--mu)" title="no model: runs ${esc(st.task)}">script · no tokens</span>`
-    if (!st.chain.length) return `<span class="m" style="--mc:var(--red)">${esc(st.chainText)}</span>`
-    return st.chain.map(chip).join('<span class="ar">→</span>') + (st.effort && st.effort !== '-' ? `<span class="eff">${esc(st.effort)}</span>` : '')
+  const ini = (n) => String(n || '?').split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase()
+  const avatarOf = (name) => { const b = S.view.bots.find((x) => x.name.toLowerCase() === String(name).toLowerCase()); return b && b.avatar }
+  const face = (name) => { const a = avatarOf(name); return a ? `<img src="${a}" alt="">` : `<span class="ini">${esc(ini(name))}</span>` }
+  const chip = (l) => `<span class="m" style="--mc:${MODELC[l.label] || 'var(--red)'}" title="${esc(l.label + ':' + l.model)}">${esc(MODELN[l.label] || l.label)}</span>`
+  function chainHtml(r) {
+    if (r.chain === 'script:-') return `<span class="m" style="--mc:var(--mu)" title="no model: runs ${esc(r.task)}">script · no tokens</span>`
+    const c = chainOf(r.chain)
+    if (!c.length) return `<span class="m" style="--mc:var(--red)">${esc(r.chain)}</span>`
+    return c.map(chip).join('<span class="ar">→</span>') + (r.effort && r.effort !== '-' ? `<span class="eff">${esc(r.effort)}</span>` : '')
   }
-  function soulPill(b) {
-    if (!b.home) return '<span class="pill bad"><i></i>not in Orca</span>'
+  function state(name) { return S.view.bots.find((b) => b.name.toLowerCase() === String(name).toLowerCase()) }
+  function soulPill(name) {
+    const b = state(name)
+    if (!b || !b.home) return '<span class="pill bad" title="Create a bot with this exact name in Orca (the setup panel, step 4)"><i></i>not in Orca</span>'
     return b.soul === 'factory' ? '' : '<span class="pill warn"><i></i>needs factory soul</span>'
   }
-  function badRows() {
+  function badKeys() {
     const bad = new Set()
-    for (const p of (S.view && S.view.problems) || []) { const m = /^line (\d+):/.exec(p); if (m) bad.add(Number(m[1])) }
+    const all = S.view.bots.flatMap((b) => b.rows).concat(S.view.orphans)
+    for (const p of S.view.problems || []) { const m = /^line (\d+):/.exec(p); if (m) { const st = all.find((x) => x.line === Number(m[1])); if (st) bad.add(st.key) } }
     return bad
   }
-  function tile(st, bad) {
-    const sel = S.edit && S.edit.key === st.key ? ' sel' : ''
-    return `<button class="tile${sel}${bad.has(st.line) ? ' bad' : ''}" style="--c:${STAGEC[st.stage]}" data-act="edit" data-key="${esc(st.key)}" title="Edit ${esc(st.name)}">
-      <div class="nm">${esc(st.name)}<span class="k">${esc(st.key)}</span></div>
-      <div class="when">${CLOCK}${esc(st.when)}${st.precheck !== '-' ? ' · <span class="mu">when there is work</span>' : ''}</div>
-      <div class="chain">${chainHtml(st)}</div></button>`
+  function tile(i, bad) {
+    const r = S.d.rows[i]
+    const sel = S.panel && S.panel.kind === 'station' && S.panel.i === i ? ' sel' : ''
+    const cls = sel + (bad.has(r.orig) ? ' bad' : '') + (isNew(r) ? ' new' : isChanged(r) ? ' chg' : '')
+    return `<button class="tile${cls}" draggable="true" style="--c:${colColor(columnOf(r))}" data-act="edit" data-i="${i}" title="Edit ${esc(r.name)} · drag to another bot or column">
+      <div class="nm">${esc(r.name || '(new station)')}<span class="k">${esc(r.key)}</span></div>
+      <div class="when">${CLOCK}${esc(cronWords(r.cron))}${r.precheck && r.precheck !== '-' ? ' · <span class="mu">when there is work</span>' : ''}</div>
+      <div class="chain">${chainHtml(r)}</div></button>`
   }
 
   // ---------- the page ----------
@@ -207,34 +306,42 @@
     if (!v) return ''
     const r = v.repo
     const out = []
-    if (r.uncommitted || r.notPushed) out.push(`<span class="pill warn" title="Runs read factory/ from origin/${esc(r.base || 'main')}"><i></i>${r.uncommitted ? 'edits not committed' : 'not on origin/' + esc(r.base || 'main') + ' yet'}</span>`)
-    else out.push(`<span class="pill ok"><i></i>same as origin/${esc(r.base || 'main')}</span>`)
+    const lv = v.live || { active: false, note: '' }
+    out.push(`<span class="pill ${lv.active ? 'ok' : 'warn'}" title="${esc(lv.note)}"><i></i>${lv.active ? 'bots run this table' : 'bots do not run this table yet'}</span>`)
+    if (r.uncommitted || r.notPushed) out.push(`<span class="pill warn" title="Commit factory/ and merge it to keep the change in main"><i></i>${r.uncommitted ? 'edits not committed' : 'not on origin/' + esc(r.base || 'main') + ' yet'}</span>`)
     if (v.problems.length) out.push(`<span class="pill bad" title="${esc(v.problems.join('\n'))}"><i></i>${v.problems.length} problem${v.problems.length > 1 ? 's' : ''} in stations.tsv</span>`)
     return out.join(' ')
   }
 
-  function board(v) {
-    const bad = badRows()
-    const stages = v.stages
-    const head = `<div class="hd">Bot</div>` + stages.map((s) => {
-      const n = v.bots.reduce((a, b) => a + b.rows.filter((r) => r.stage === s).length, 0) + v.orphans.filter((r) => r.stage === s).length
-      return `<div class="hd" style="--c:${STAGEC[s]}"><i></i>${s}<small>${esc(STAGE_NOTE[s] || '')} · ${n}</small></div>`
-    }).join('')
-    const bots = v.bots.slice().sort((a, b) => (b.rows.length ? 1 : 0) - (a.rows.length ? 1 : 0))
-    const rows = bots.map((b) => {
-      const cls = (b.rows.length ? '' : ' row-idle') + (S.focus && same(S.focus, b.name) ? ' focus' : '')
-      return `<div class="who${cls}" data-bot="${esc(b.name)}" title="${esc(b.purpose)}">${face(b)}<div><b>${esc(b.name)}</b><div class="role">${esc(b.role)}${b.rows.length ? '' : ' · no station on this line'}</div><div class="st">${soulPill(b)}</div></div></div>` +
-        stages.map((s) => `<div class="cell${cls}">${b.rows.filter((r) => r.stage === s).map((r) => tile(r, bad)).join('')}</div>`).join('')
+  function board() {
+    const bad = badKeys()
+    const cols = S.d.board.columns
+    const rowsOf = (bot) => S.d.rows.map((r, i) => [r, i]).filter(([r]) => String(r.bot).toLowerCase() === String(bot).toLowerCase())
+    const head = `<div class="hd">Bot</div>` + cols.map((c, ci) => {
+      const n = S.d.rows.filter((r) => columnOf(r) === c.id).length
+      return `<div class="hd" style="--c:${COLV[c.color] || 'var(--mu)'}" data-act="col" data-i="${ci}" title="Edit the column"><i></i>${esc(c.name)}
+        <span class="ops"><button class="ib" data-act="colL" data-i="${ci}" ${ci ? '' : 'disabled'} title="Move left">◀</button><button class="ib" data-act="colR" data-i="${ci}" ${ci < cols.length - 1 ? '' : 'disabled'} title="Move right">▶</button><button class="ib" data-act="col" data-i="${ci}">Edit</button></span>
+        <small>${esc(c.note)} · ${n}</small></div>`
+    }).join('') + `<div class="hd add" data-act="addCol" title="Add a column">+ Column</div>`
+    const names = S.d.board.bots.map((b) => b.name.toLowerCase())
+    const order = S.d.board.bots.map((b, bi) => [b, bi])
+    const rows = order.map(([b, bi]) => {
+      const mine = rowsOf(b.name)
+      const cls = (mine.length ? '' : ' row-idle') + (S.focus && same(S.focus, b.name) ? ' focus' : '')
+      return `<div class="who${cls}" data-act="bot" data-i="${bi}" data-bot="${esc(b.name)}" title="${esc(b.purpose)}">${face(b.name)}<div style="min-width:0"><b>${esc(b.name || '(new bot)')}</b><div class="role">${esc(b.role)}${mine.length ? '' : ' · no station'}</div><div class="st">${b.name ? soulPill(b.name) : ''}</div></div></div>` +
+        cols.map((c) => `<div class="cell${cls}" data-bot="${esc(b.name)}" data-col="${esc(c.id)}">${mine.filter(([r]) => columnOf(r) === c.id).map(([, i]) => tile(i, bad)).join('')}<button class="plus" data-act="addSt" data-bot="${esc(b.name)}" data-col="${esc(c.id)}">+ station</button></div>`).join('') + '<div class="cell"></div>'
     })
-    if (v.orphans.length)
-      rows.push(`<div class="who"><span class="ini">?</span><div><b>Not in the team</b><div class="role">a bot name bots/team.json does not have</div></div></div>` +
-        stages.map((s) => `<div class="cell">${v.orphans.filter((r) => r.stage === s).map((r) => tile(r, bad)).join('')}</div>`).join(''))
-    return `<div class="board" style="--n:${stages.length}">${head}${rows.join('')}</div>`
+    const orphans = S.d.rows.map((r, i) => [r, i]).filter(([r]) => !names.includes(String(r.bot).toLowerCase()))
+    if (orphans.length)
+      rows.push(`<div class="who"><span class="ini">?</span><div><b>Not in the team</b><div class="role">give these stations a bot of the team, or add the bot</div></div></div>` +
+        cols.map((c) => `<div class="cell">${orphans.filter(([r]) => columnOf(r) === c.id).map(([, i]) => tile(i, bad)).join('')}</div>`).join('') + '<div class="cell"></div>')
+    rows.push(`<div class="who add" data-act="addBot">+ Add a bot</div>` + cols.map(() => '<div class="cell"></div>').join('') + '<div class="cell"></div>')
+    return `<div class="board" style="--n:${cols.length + 1};grid-template-columns:188px repeat(${cols.length}, minmax(170px, 1fr)) 92px">${head}${rows.join('')}</div>`
   }
 
   // Each scheduled station's firings over one day (every-few-minutes stations draw as a band over their hours).
   function fires(cron) {
-    const f = cron.trim().split(/\s+/)
+    const f = String(cron || '').trim().split(/\s+/)
     if (f.length !== 5) return null
     const [m, h, dom, mon, dow] = f
     const list = (x, max) => {
@@ -254,27 +361,43 @@
     if (!mins || !hours) return null
     return { dense: mins.length > 2, mins, hours, days: dow === '*' && dom === '*' && mon === '*' ? 'daily' : dow !== '*' ? dow : 'some days' }
   }
-  function dayStrip(v) {
-    const all = v.bots.flatMap((b) => b.rows).concat(v.orphans)
-    const parsed = all.map((st) => ({ st, f: fires(st.cron) })).filter((x) => x.f)
-    // Stations that run every few minutes all day would only draw full bars: they are counted in the header instead.
+  const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+  const p2 = (n) => String(n).padStart(2, '0')
+  // The same words as the worker's cronWords (plugin/team.ts).
+  function cronWords(cron) {
+    const f = String(cron || '').trim().split(/\s+/)
+    if (f.length !== 5) return cron || '(no schedule)'
+    const [m, h, dom, mon, dow] = f
+    if (dom !== '*' || mon !== '*') return cron
+    const day = dow === '*' ? '' : dow.split(',').map((d) => (/^\d$/.test(d) ? DAYS[Number(d) % 7] : d)).join(', ')
+    const step = /^\*\/(\d+)$/.exec(m)
+    if (step && h === '*') return `every ${step[1]} min` + (day ? `, ${day}` : '')
+    if (step) return `every ${step[1]} min, ${h.replace('-', '–')}h` + (day ? `, ${day}` : '')
+    if (/^\d+$/.test(m) && h === '*') return `hourly at :${p2(m)}` + (day ? `, ${day}` : '')
+    if (/^\d+$/.test(m) && /^\d+-\d+$/.test(h)) return `hourly at :${p2(m)}, ${h.replace('-', '–')}h` + (day ? `, ${day}` : '')
+    if (/^\d+$/.test(m) && /^[\d,]+$/.test(h)) return (day ? `${day} ` : 'daily ') + h.split(',').map((x) => `${p2(x)}:${p2(m)}`).join(' and ')
+    return cron
+  }
+  function dayStrip() {
+    const parsed = S.d.rows.map((r, i) => ({ r, i, f: fires(r.cron) })).filter((x) => x.f)
     const always = parsed.filter((x) => x.f.dense && x.f.hours.length === 24 && x.f.days === 'daily')
     const lines = parsed.filter((x) => !always.includes(x))
     lines.sort((a, b) => (a.f.dense === b.f.dense ? a.f.hours[0] * 60 + a.f.mins[0] - (b.f.hours[0] * 60 + b.f.mins[0]) : a.f.dense ? -1 : 1))
     const x = (h, m) => ((h * 60 + m) / 1440) * 100
-    const body = lines.map(({ st, f }) => {
+    const body = lines.map(({ r, i, f }) => {
+      const c = colColor(columnOf(r))
       let marks = ''
       if (f.dense) {
-        // contiguous hour runs as bands
         let start = null
         const hs = f.hours.concat([99])
-        for (let i = 0; i < hs.length; i++) {
-          if (start === null) start = hs[i]
-          if (hs[i + 1] !== hs[i] + 1) { if (hs[i] !== 99) marks += `<i class="band" style="--c:${STAGEC[st.stage]};left:${x(start, 0)}%;width:${x(hs[i] + 1, 0) - x(start, 0)}%"></i>`; start = null }
+        for (let k = 0; k < hs.length; k++) {
+          if (start === null) start = hs[k]
+          if (hs[k + 1] !== hs[k] + 1) { if (hs[k] !== 99) marks += `<i class="band" style="--c:${c};left:${x(start, 0)}%;width:${x(hs[k] + 1, 0) - x(start, 0)}%"></i>`; start = null }
         }
-      } else for (const h of f.hours) for (const m of f.mins) marks += `<i class="dot" style="--c:${STAGEC[st.stage]};left:${x(h, m)}%" title="${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}"></i>`
-      const days = f.days === 'daily' ? '' : ` <span class="mu">(${esc(st.when.replace(/^.*?(Mon|Tue|Wed|Thu|Fri|Sat|Sun).*$/, '$1'))})</span>`
-      return `<div class="dl"><span class="n" data-act="edit" data-key="${esc(st.key)}" title="${esc(st.when)}">${esc(st.name)}${days}</span><div class="t">${marks}</div></div>`
+      } else for (const h of f.hours) for (const m of f.mins) marks += `<i class="dot" style="--c:${c};left:${x(h, m)}%" title="${p2(h)}:${p2(m)}"></i>`
+      const w = cronWords(r.cron)
+      const days = f.days === 'daily' ? '' : ` <span class="mu">(${esc(w.replace(/^.*?(Mon|Tue|Wed|Thu|Fri|Sat|Sun).*$/, '$1'))})</span>`
+      return `<div class="dl"><span class="n" data-act="edit" data-i="${i}" title="${esc(w)}">${esc(r.name)}${days}</span><div class="t">${marks}</div></div>`
     }).join('')
     const hrs = `<div class="hours"><span></span><div>${[0, 3, 6, 9, 12, 15, 18, 21, 24].map((h) => `<span>${h}h</span>`).join('')}</div></div>`
     return `<section class="sec"><header>The day <span>when each scheduled station may start (${esc(tz())})${always.length ? `; ${always.length} more run every few minutes all day` : ''}; a precheck still skips a slot with no work</span></header><div class="day">${body}${hrs}</div></section>`
@@ -287,7 +410,7 @@
     return `<section class="sec"><header>Safety limits <span>read-only here: only the owner changes them, in factory/config.sh</span></header><div class="lim">${ro.map((l) => `<div><b>${esc(l.key)}</b><span>${esc(l.value)}</span></div>`).join('')}</div></section>`
   }
 
-  function render() {
+  function render(keepDrawer) {
     const sel = $('repo')
     const opts = S.repos.slice()
     if (S.repo && !opts.some((r) => r.path === S.repo)) opts.push({ name: S.repo.split('/').pop(), path: S.repo })
@@ -295,163 +418,353 @@
     $('pills').innerHTML = pills()
     const v = S.view
     let html = S.err ? `<div class="err">${esc(S.err)}</div>` : ''
+    if (S.toast) html += `<div class="toast${S.toast.warn ? ' warn' : ''}">${esc(S.toast.text)}</div>`
     if (!v) {
       html += `<div class="msg"><b>No factory to show yet</b>Pick a repository where Bot Factory installed factory/ (the Bot Factory panel, step 2).</div>`
       $('main').innerHTML = html
+      saveBar()
       return
     }
-    const st = v.bots.flatMap((b) => b.rows).concat(v.orphans)
-    const working = v.bots.filter((b) => b.rows.length).length
-    const scripts = st.filter((s) => s.script).length
-    const inOrca = v.bots.filter((b) => b.home).length
+    const rows = S.d.rows
+    const working = S.d.board.bots.filter((b) => rows.some((r) => r.bot.toLowerCase() === b.name.toLowerCase())).length
+    const inOrca = S.d.board.bots.filter((b) => { const s = state(b.name); return s && s.home }).length
     html += `<div class="stats">
-      <div class="stat"><b>${v.bots.length}</b><span>bots · ${working} with stations</span></div>
-      <div class="stat"><b>${st.length}</b><span>stations · ${scripts} scripts</span></div>
-      <div class="stat"><b>${st.filter((s) => /^\*\/\d+ /.test(s.cron)).length}</b><span>every few minutes</span></div>
-      <div class="stat"><b>${inOrca}/${v.bots.length}</b><span>bots in Orca</span></div>
-    </div>${board(v)}${dayStrip(v)}${limits(v)}`
+      <div class="stat"><b>${S.d.board.bots.length}</b><span>bots · ${working} with stations</span></div>
+      <div class="stat"><b>${rows.length}</b><span>stations · ${rows.filter((r) => r.chain === 'script:-').length} scripts</span></div>
+      <div class="stat"><b>${rows.filter((r) => /^\*\/\d+ /.test(r.cron)).length}</b><span>every few minutes</span></div>
+      <div class="stat"><b>${inOrca}/${S.d.board.bots.length}</b><span>bots in Orca</span></div>
+      <div class="stat"><b>${S.d.board.columns.length}</b><span>columns</span></div>
+    </div>${board()}${dayStrip()}${limits(v)}`
     $('main').innerHTML = html
-    drawer()
+    if (!keepDrawer) drawer()
+    saveBar()
     if (S.scrollTo) {
       const el = [...document.querySelectorAll('.who[data-bot]')].find((x) => same(x.dataset.bot, S.scrollTo))
       if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' })
       S.scrollTo = ''
     }
   }
+  function saveBar() {
+    const b = $('savebar')
+    if (!dirty()) { b.classList.remove('on'); b.innerHTML = ''; return }
+    const n = changes()
+    b.innerHTML = `<b>●</b><span>${n} unsaved change${n === 1 ? '' : 's'}</span><span class="note">Nothing is written until you save. Save checks it, shows the change, writes factory/ and the bots run it from the next tick.</span><span class="sp"></span>
+      <button class="btn" data-act="discard">Discard</button><button class="btn pri" data-act="review">Review &amp; save</button>`
+    b.classList.add('on')
+  }
 
-  // ---------- editing one station ----------
-  function station(key) {
-    const v = S.view
-    return v && v.bots.flatMap((b) => b.rows).concat(v.orphans).find((s) => s.key === key)
-  }
-  function openEdit(key) {
-    const st = station(key)
-    if (!st) return
-    S.edit = { key, cron: st.cron, chain: st.chain.map((l) => ({ ...l })), effort: st.effort, precheck: st.precheck, result: null, saved: '' }
-    render()
-  }
-  // The model id a label usually runs in this table (claude-fable-5-2 for fable…), else the label itself.
+  // ---------- the drawer: a station, a bot, a column, or the review ----------
   function usual(label) {
     const n = {}
-    for (const st of S.view.bots.flatMap((b) => b.rows).concat(S.view.orphans)) for (const l of st.chain) if (l.label === label) n[l.model] = (n[l.model] || 0) + 1
+    for (const r of S.d.rows) for (const l of chainOf(r.chain)) if (l.label === label) n[l.model] = (n[l.model] || 0) + 1
     const best = Object.entries(n).sort((a, b) => b[1] - a[1])[0]
     return best ? best[0] : label
   }
-  function draft() {
-    const e = S.edit, st = station(e.key)
-    const out = {}
-    if (e.cron !== st.cron) out.cron = e.cron
-    if (!st.script) {
-      const chain = e.chain.map((l) => `${l.label}:${l.model.trim()}`).join(',')
-      if (chain !== st.chainText) out.chain = chain
-      if (e.effort !== st.effort) out.effort = e.effort
-    }
-    if (e.precheck !== st.precheck) out.precheck = e.precheck
-    return out
-  }
-  function cronWordsLocal(c) {
-    // the same words the worker shows after a save; here only a hint while typing
+  function cronHint(c) {
     const f = fires(c)
     if (!f) return 'not a 5-field cron schedule'
-    return f.dense ? `every ${f.mins[1] - f.mins[0]} min, ${f.hours.length === 24 ? 'all day' : f.hours[0] + '–' + f.hours[f.hours.length - 1] + 'h'}` : `${f.hours.length * f.mins.length} time${f.hours.length * f.mins.length > 1 ? 's' : ''} a day${f.days === 'daily' ? '' : ' on some days'}`
+    return cronWords(c)
+  }
+  const field = (label, inner, hint) => `<div class="f"><label>${label}</label>${inner}${hint ? `<div class="hint">${hint}</div>` : ''}</div>`
+  const txt = (id, val, extra = '') => `<input type="text" id="${id}" value="${esc(val)}" spellcheck="false" ${extra}>`
+
+  function stationDrawer(i) {
+    const r = S.d.rows[i]
+    const v = S.view
+    const script = r.chain === 'script:-'
+    const chain = script ? [] : chainOf(r.chain)
+    const botOpts = S.d.board.bots.map((b) => `<option ${b.name.toLowerCase() === String(r.bot).toLowerCase() ? 'selected' : ''} value="${esc(b.name)}">${esc(b.name)}</option>`).join('') +
+      (S.d.board.bots.some((b) => b.name.toLowerCase() === String(r.bot).toLowerCase()) ? '' : `<option selected value="${esc(r.bot)}">${esc(r.bot)} (not in the team)</option>`)
+    const colOpts = S.d.board.columns.map((c) => `<option ${c.id === columnOf(r) ? 'selected' : ''} value="${esc(c.id)}">${esc(c.name)}</option>`).join('')
+    return `<header>${face(r.bot)}<div style="flex:1;min-width:0"><b>${esc(r.name || 'New station')}</b><div class="mu" style="font-size:11.5px">${esc(r.bot)} · <span class="mono">${esc(r.key)}</span>${isNew(r) ? ' · new' : ''}</div></div><button class="btn sm" data-act="close">Close</button></header>
+      <div class="body">
+        ${field('Name', txt('s-name', r.name))}
+        <div class="two">${field('Bot', `<select id="s-bot">${botOpts}</select>`)}${field('Column', `<select id="s-col">${colOpts}</select>`)}</div>
+        ${field('Key', txt('s-key', r.key, 'class="mono"'), 'Names the lease and state files; lowercase letters, digits and -. Changing it starts the station afresh.')}
+        ${field('Runs', `<div class="seg"><button data-act="kind" data-v="model" class="${script ? '' : 'on'}">A bot on a model</button><button data-act="kind" data-v="script" class="${script ? 'on' : ''}">A script (no tokens)</button></div>`)}
+        ${field('Schedule', txt('s-cron', r.cron, 'class="mono"') + `<div class="presets">${PRESETS.map((p) => `<button class="btn sm" data-act="preset" data-v="${esc(p[1])}">${esc(p[0])}</button>`).join('')}</div>`, `<span id="s-cron-h">${esc(cronHint(r.cron))}</span> · in ${esc(tz())}`)}
+        ${script ? '' : field('Models, in order of preference', chain.map((l, k) => `<div class="link"><span class="no">${k + 1}</span>
+            <select data-act="label" data-k="${k}">${v.labels.map((x) => `<option value="${x}" ${x === l.label ? 'selected' : ''}>${esc(MODELN[x] || x)} (${x})</option>`).join('')}</select>
+            <input type="text" data-act="model" data-k="${k}" value="${esc(l.model)}" spellcheck="false" placeholder="model id">
+            <span class="ops"><button class="btn sm" data-act="up" data-k="${k}" ${k ? '' : 'disabled'} title="Prefer it">↑</button><button class="btn sm" data-act="rmLink" data-k="${k}" ${chain.length > 1 ? '' : 'disabled'} title="Remove">✕</button></span></div>`).join('') +
+            `<button class="btn sm" data-act="addLink">Add a fallback model</button>`, 'When a model or the Claude account hits its limit, the next one runs. codex runs on Codex, the rest on Claude.')}
+        ${script ? '' : field('Effort', `<select id="s-effort">${v.efforts.map((x) => `<option ${x === r.effort ? 'selected' : ''}>${x}</option>`).join('')}</select>`)}
+        ${field('Precheck', txt('s-pre', r.precheck, 'class="mono" list="dl-pre"') + `<datalist id="dl-pre"><option value="-">${v.prechecks.map((p) => `<option value="${esc(p)}">`).join('')}</datalist>`, 'A command in factory/bin; exit 0 means there is work. <span class="mono">-</span> runs every slot.')}
+        ${field('Playbook section', txt('s-sec', r.section, 'class="mono" list="dl-sec"') + `<datalist id="dl-sec">${v.sections.map((p) => `<option value="${esc(p)}">`).join('')}</datalist>`, 'The PLAYBOOK.md section the bot follows (brief.sh prints it). A new section needs its text in factory/PLAYBOOK.md.')}
+        ${field(script ? 'Script' : 'Task', script ? txt('s-task', r.task, 'class="mono"') : `<textarea id="s-task" spellcheck="false">${esc(r.task)}</textarea>`, script ? 'A script in factory/bin the tick starts in the background.' : 'What this run does, in a line, or - to follow the section.')}
+        ${field('Grace (minutes)', txt('s-grace', r.grace, 'class="mono"'), '10 for intraday schedules (a missed slot is dropped), 720 for daily or weekly ones (run once when the machine wakes).')}
+      </div>
+      <footer><button class="btn" data-act="dup">Duplicate</button><button class="btn danger" data-act="rmSt">Remove station</button><span class="sp"></span><button class="btn pri" data-act="close">Done</button></footer>`
+  }
+  function botDrawer(bi) {
+    const b = S.d.board.bots[bi]
+    const n = S.d.rows.filter((r) => r.bot.toLowerCase() === b.name.toLowerCase()).length
+    const st = state(b.name)
+    return `<header>${face(b.name)}<div style="flex:1;min-width:0"><b>${esc(b.name || 'New bot')}</b><div class="mu" style="font-size:11.5px">${n} station${n === 1 ? '' : 's'}${st && st.home ? ' · in Orca' : ' · not in Orca yet'}</div></div><button class="btn sm" data-act="close">Close</button></header>
+      <div class="body">
+        ${field('Name', txt('b-name', b.name), 'The Orca bot that runs its stations has exactly this name. Renaming here moves its stations with it; rename the bot in Orca too.')}
+        ${field('Role', txt('b-role', b.role))}
+        ${field('Purpose', `<textarea id="b-purpose">${esc(b.purpose)}</textarea>`, 'What the bot is for; the setup panel uses it when it offers to create the bot in Orca.')}
+        ${field('Folder', txt('b-folder', b.folder, 'class="mono"'), 'bots/&lt;folder&gt; in the plugin holds its SOUL.md and avatar, when there is one.')}
+        <div class="two"><button class="btn" data-act="botUp" ${bi ? '' : 'disabled'}>Move up</button><button class="btn" data-act="botDown" ${bi < S.d.board.bots.length - 1 ? '' : 'disabled'}>Move down</button></div>
+      </div>
+      <footer><button class="btn danger" data-act="rmBot">${n ? `Remove bot and its ${n} station${n === 1 ? '' : 's'}` : 'Remove bot'}</button><span class="sp"></span><button class="btn pri" data-act="close">Done</button></footer>`
+  }
+  function colDrawer(ci) {
+    const c = S.d.board.columns[ci]
+    const n = S.d.rows.filter((r) => columnOf(r) === c.id).length
+    return `<header><span class="ini" style="background:${COLV[c.color]};color:#fff">${esc(ini(c.name))}</span><div style="flex:1;min-width:0"><b>${esc(c.name || 'New column')}</b><div class="mu" style="font-size:11.5px">column · ${n} station${n === 1 ? '' : 's'}</div></div><button class="btn sm" data-act="close">Close</button></header>
+      <div class="body">
+        ${field('Name', txt('c-name', c.name))}
+        ${field('Note', txt('c-note', c.note), 'A few words under the name: what happens in this stage.')}
+        ${field('Color', `<div class="sw">${S.view.colors.map((x) => `<button style="--c:${COLV[x]}" class="${x === c.color ? 'on' : ''}" data-act="color" data-v="${x}" title="${x}"></button>`).join('')}</div>`)}
+        ${field('Id', `<div class="ro mono">${esc(c.id)}</div>`, 'Stays when the column is renamed; factory/team.json places stations by it.')}
+        <div class="two"><button class="btn" data-act="colL" data-i="${ci}" ${ci ? '' : 'disabled'}>Move left</button><button class="btn" data-act="colR" data-i="${ci}" ${ci < S.d.board.columns.length - 1 ? '' : 'disabled'}>Move right</button></div>
+      </div>
+      <footer><button class="btn danger" data-act="rmCol" ${S.d.board.columns.length > 1 ? '' : 'disabled'}>Remove column${n ? ` (its ${n} station${n === 1 ? '' : 's'} move to their stage or the first column)` : ''}</button><span class="sp"></span><button class="btn pri" data-act="close">Done</button></footer>`
+  }
+  const diffHtml = (d) => `<div class="diff">${d.map((x) => `<div class="${x.kind === '-' ? 'del' : 'add'}">${x.kind} ${esc(x.text.replace(/\t/g, ' ⇥ '))}</div>`).join('')}</div>`
+  function reviewDrawer(res, busy) {
+    const ok = res && res.ok
+    return `<header><div style="flex:1"><b>Review and save</b><div class="mu" style="font-size:11.5px">${esc(S.repo)}</div></div><button class="btn sm" data-act="close">Keep editing</button></header>
+      <div class="body rv">
+        ${!res ? '<div class="mu">Checking…</div>' : ''}
+        ${res && res.problems.length ? `<div><h4>Fix these first</h4><div class="probs">${esc(res.problems.join('\n'))}</div></div>` : ''}
+        ${res && res.diff.length ? `<div><h4>factory/stations.tsv</h4>${diffHtml(res.diff)}</div>` : ''}
+        ${res && res.boardDiff.length ? `<div><h4>factory/team.json</h4>${diffHtml(res.boardDiff)}</div>` : ''}
+        ${ok ? `<div class="note">Save writes these files and hands the table to the scheduler: the bots run it from the next tick (within 5 minutes). Commit factory/ and merge it to keep it in main.</div>` : ''}
+      </div>
+      <footer>${ok ? `<button class="btn pri" data-act="apply" ${busy ? 'disabled' : ''}>${busy ? 'Saving…' : 'Save and apply now'}</button>` : ''}<button class="btn" data-act="close">Keep editing</button>${res && res.conflict ? '<button class="btn" data-act="reloadNow">Reload (drops the draft)</button>' : ''}</footer>`
   }
   function drawer() {
     const d = $('drawer')
-    const e = S.edit
-    if (!e) { d.classList.remove('open'); return }
-    const st = station(e.key)
-    if (!st) { S.edit = null; d.classList.remove('open'); return }
-    const bot = S.view.bots.find((b) => b.name.toLowerCase() === st.bot.toLowerCase())
-    const labels = S.view.labels
-    const changed = Object.keys(draft()).length > 0
-    const r = e.result
-    d.innerHTML = `<header>${bot ? face(bot) : '<span class="ini">?</span>'}<div style="flex:1;min-width:0"><b>${esc(st.name)}</b><div class="mu" style="font-size:11.5px">${esc(st.bot)} · <span class="mono">${esc(st.key)}</span> · ${esc(st.stage)} · section ${esc(st.section)}</div></div><button class="btn sm" data-act="close">Close</button></header>
-      <div class="body">
-        <div class="f"><label>Schedule</label><input type="text" id="e-cron" value="${esc(e.cron)}" spellcheck="false">
-          <div class="hint">${esc(cronWordsLocal(e.cron))} · in ${esc(tz())}</div>
-          <div class="presets">${PRESETS.map((p) => `<button class="btn sm" data-act="preset" data-v="${esc(p[1])}">${esc(p[0])}</button>`).join('')}</div></div>
-        <div class="f"><label>Models, in order of preference</label>
-          ${st.script ? `<div class="ro">A script station: no model runs, the tick starts <span class="mono">factory/bin/${esc(st.task)}</span>.</div>` :
-          e.chain.map((l, i) => `<div class="link"><span class="no">${i + 1}</span>
-            <select data-act="label" data-i="${i}">${labels.map((x) => `<option value="${x}" ${x === l.label ? 'selected' : ''}>${esc(MODELN[x] || x)} (${x})</option>`).join('')}</select>
-            <input type="text" data-act="model" data-i="${i}" value="${esc(l.model)}" spellcheck="false" placeholder="model id">
-            <span class="ops"><button class="btn sm" data-act="up" data-i="${i}" ${i ? '' : 'disabled'} title="Prefer it">↑</button><button class="btn sm" data-act="rm" data-i="${i}" ${e.chain.length > 1 ? '' : 'disabled'} title="Remove">✕</button></span></div>`).join('') +
-            `<button class="btn sm" data-act="add">Add a fallback model</button><div class="hint">When a model or the Claude account hits its limit, the next one runs. codex runs on Codex, the rest on Claude.</div>`}
-        </div>
-        ${st.script ? '' : `<div class="f"><label>Effort</label><select id="e-effort">${S.view.efforts.map((x) => `<option ${x === e.effort ? 'selected' : ''}>${x}</option>`).join('')}</select></div>`}
-        <div class="f"><label>Precheck</label><input type="text" id="e-pre" value="${esc(e.precheck)}" spellcheck="false">
-          <div class="hint">A command in factory/bin; exit 0 means there is work. <span class="mono">-</span> runs every slot.</div></div>
-        ${r && r.diff.length ? `<div class="f"><label>Change to factory/stations.tsv</label><div class="diff">${r.diff.map((x) => `<div class="${x.kind === '-' ? 'del' : 'add'}">${x.kind} ${esc(x.text.replace(/\t/g, ' ⇥ '))}</div>`).join('')}</div></div>` : ''}
-        ${r && r.problems.length ? `<div class="probs">${esc(r.problems.join('\n'))}</div>` : ''}
-        ${e.saved ? `<div class="done">${esc(e.saved)}</div>` : ''}
-      </div>
-      <footer>${r && r.ok && !e.saved ? `<button class="btn pri" data-act="save">Save to stations.tsv</button><button class="btn" data-act="back">Keep editing</button>` : `<button class="btn pri" data-act="review" ${changed ? '' : 'disabled'}>Review change</button>`}
-        <span class="note">Runs use it once factory/ is committed and merged.</span></footer>`
+    const p = S.panel
+    if (!p || !S.d) { d.classList.remove('open'); d.innerHTML = ''; return }
+    if ((p.kind === 'station' && !S.d.rows[p.i]) || (p.kind === 'bot' && !S.d.board.bots[p.i]) || (p.kind === 'col' && !S.d.board.columns[p.i])) { S.panel = null; d.classList.remove('open'); return }
+    d.innerHTML = p.kind === 'station' ? stationDrawer(p.i) : p.kind === 'bot' ? botDrawer(p.i) : p.kind === 'col' ? colDrawer(p.i) : reviewDrawer(p.result, p.busy)
     d.classList.add('open')
   }
+  // ---------- changes to the draft ----------
+  function uniqueKey(base) {
+    const keys = new Set(S.d.rows.map((r) => r.key))
+    let k = String(base).toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || 'station'
+    if (!keys.has(k)) return k
+    for (let n = 2; ; n++) if (!keys.has(`${k}-${n}`)) return `${k}-${n}`
+  }
+  function addStation(bot, col) {
+    const like = S.d.rows.find((r) => columnOf(r) === col)
+    const r = { key: uniqueKey(`${bot}-${(colById(col) || {}).name || 'station'}`), bot, name: 'New station', chain: 'sonnet:sonnet', effort: 'medium', cron: '*/5 * * * *', grace: '10', precheck: '-', section: like ? like.section : 'improver', task: '-' }
+    S.d.rows.push(r)
+    S.d.board.place[r.key] = col
+    S.panel = { kind: 'station', i: S.d.rows.length - 1 }
+    render()
+  }
+  function setKey(r, k) {
+    const col = S.d.board.place[r.key]
+    delete S.d.board.place[r.key]
+    r.key = k
+    if (col) S.d.board.place[k] = col
+  }
+  function renameBot(b, name) {
+    for (const r of S.d.rows) if (r.bot.toLowerCase() === b.name.toLowerCase()) r.bot = name
+    if (!b.folder || b.folder === slugOf(b.name)) b.folder = slugOf(name)
+    b.name = name
+  }
+  const slugOf = (s) => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+  function moveCol(ci, by) {
+    const c = S.d.board.columns
+    const j = ci + by
+    if (j < 0 || j >= c.length) return
+    ;[c[ci], c[j]] = [c[j], c[ci]]
+    if (S.panel && S.panel.kind === 'col') S.panel.i = j
+    render()
+  }
+
   async function review(apply) {
-    const e = S.edit
-    const edit = draft()
+    const p = { kind: 'review', result: apply && S.panel && S.panel.result, busy: !!apply }
+    S.panel = p
+    drawer()
+    let res
     try {
-      e.result = await call('team.station', { repo: S.repo, key: e.key, edit, hash: S.view.hash, apply: !!apply }, 30000)
+      res = await call('team.save', { repo: S.repo, rows: S.d.rows, board: S.d.board, hash: S.view.hash, boardHash: S.view.boardHash, apply: !!apply }, 60000)
     } catch (x) {
-      e.result = { ok: false, problems: [errText(x)], diff: [] }
+      res = { ok: false, problems: [errText(x)], diff: [], boardDiff: [] }
     }
-    if (apply && e.result.ok) {
-      const key = e.key
-      await load(S.repo)
-      if (station(key)) { openEdit(key); S.edit.saved = 'Saved. Commit factory/stations.tsv and merge it for the scheduler to use it.'; drawer() }
+    if (apply && res.ok) {
+      const lv = res.live || { active: false, note: '' }
+      S.toast = { text: lv.active ? `Saved and applied: the bots run the new table from the next tick (within 5 minutes). ${lv.note}.` : `Saved to factory/, but the bots do not run it yet: ${lv.note}.`, warn: !lv.active }
+      await load(S.repo, true)
       return
     }
+    S.panel = { kind: 'review', result: res, busy: false }
     drawer()
   }
 
   // ---------- events ----------
   document.addEventListener('click', (ev) => {
     const el = ev.target.closest('[data-act]')
-    if (!el) {
-      const who = ev.target.closest('.who[data-bot]')
-      if (who) { S.focus = same(S.focus, who.dataset.bot) ? '' : who.dataset.bot; render() }
-      return
+    if (!el || !S.d) return
+    const a = el.dataset.act, i = Number(el.dataset.i), k = Number(el.dataset.k)
+    const p = S.panel
+    const r = p && p.kind === 'station' ? S.d.rows[p.i] : null
+    switch (a) {
+      case 'edit': S.panel = { kind: 'station', i }; return render()
+      case 'bot': S.panel = { kind: 'bot', i }; S.focus = S.d.board.bots[i].name; return render()
+      case 'col': S.panel = { kind: 'col', i }; return render()
+      case 'close': S.panel = null; return render()
+      case 'colL': ev.stopPropagation(); return moveCol(i, -1)
+      case 'colR': ev.stopPropagation(); return moveCol(i, 1)
+      case 'addCol': {
+        const ids = new Set(S.d.board.columns.map((c) => c.id))
+        let id = 'stage', n = 2
+        while (ids.has(id)) id = `stage-${n++}`
+        const used = new Set(S.d.board.columns.map((c) => c.color))
+        S.d.board.columns.push({ id, name: 'New stage', note: '', color: S.view.colors.find((c) => !used.has(c)) || 'blu' })
+        S.panel = { kind: 'col', i: S.d.board.columns.length - 1 }
+        return render()
+      }
+      case 'addBot': {
+        let name = 'New bot', n = 2
+        while (S.d.board.bots.some((b) => b.name.toLowerCase() === name.toLowerCase())) name = `New bot ${n++}`
+        S.d.board.bots.push({ name, folder: slugOf(name), role: '', purpose: '' })
+        S.panel = { kind: 'bot', i: S.d.board.bots.length - 1 }
+        return render()
+      }
+      case 'addSt': ev.stopPropagation(); return addStation(el.dataset.bot, el.dataset.col)
+      case 'discard': S.d = JSON.parse(S.base); S.panel = null; S.toast = null; return render()
+      case 'review': return review(false)
+      case 'apply': return review(true)
+      case 'reloadNow': return load(S.repo)
     }
-    const a = el.dataset.act, e = S.edit, i = Number(el.dataset.i)
-    if (a === 'edit') return openEdit(el.dataset.key)
-    if (a === 'close') { S.edit = null; return render() }
-    if (!e) return
-    if (a === 'preset') { e.cron = el.dataset.v; e.result = null; e.saved = ''; return drawer() }
-    if (a === 'up' && i > 0) { const c = e.chain; [c[i - 1], c[i]] = [c[i], c[i - 1]]; e.result = null; return drawer() }
-    if (a === 'rm') { e.chain.splice(i, 1); e.result = null; return drawer() }
-    if (a === 'add') { const label = S.view.labels.find((x) => !e.chain.some((l) => l.label === x)) || 'opus'; e.chain.push({ label, model: usual(label) }); e.result = null; return drawer() }
-    if (a === 'review') return review(false)
-    if (a === 'save') return review(true)
-    if (a === 'back') { e.result = null; return drawer() }
+    if (p && p.kind === 'col') {
+      const c = S.d.board.columns[p.i]
+      if (a === 'color') { c.color = el.dataset.v; return render() }
+      if (a === 'rmCol') {
+        for (const [key, v] of Object.entries(S.d.board.place)) if (v === c.id) delete S.d.board.place[key]
+        S.d.board.columns.splice(p.i, 1)
+        S.panel = null
+        return render()
+      }
+    }
+    if (p && p.kind === 'bot') {
+      const b = S.d.board.bots[p.i]
+      const bots = S.d.board.bots
+      if (a === 'botUp' && p.i > 0) { [bots[p.i - 1], bots[p.i]] = [bots[p.i], bots[p.i - 1]]; p.i--; return render() }
+      if (a === 'botDown' && p.i < bots.length - 1) { [bots[p.i + 1], bots[p.i]] = [bots[p.i], bots[p.i + 1]]; p.i++; return render() }
+      if (a === 'rmBot') {
+        S.d.rows = S.d.rows.filter((x) => x.bot.toLowerCase() !== b.name.toLowerCase())
+        bots.splice(p.i, 1)
+        S.panel = null
+        return render()
+      }
+    }
+    if (r) {
+      if (a === 'preset') { r.cron = el.dataset.v; return render() }
+      if (a === 'kind') {
+        if (el.dataset.v === 'script' && r.chain !== 'script:-') { r.chain = 'script:-'; r.effort = '-'; if (!/\.sh\b/.test(r.task)) r.task = 'digest.sh' }
+        if (el.dataset.v === 'model' && r.chain === 'script:-') { r.chain = `sonnet:${usual('sonnet')}`; r.effort = 'medium'; r.task = '-' }
+        return render()
+      }
+      const chain = chainOf(r.chain)
+      const put = () => { r.chain = chain.map((l) => `${l.label}:${l.model}`).join(','); render() }
+      if (a === 'up' && k > 0) { [chain[k - 1], chain[k]] = [chain[k], chain[k - 1]]; return put() }
+      if (a === 'rmLink') { chain.splice(k, 1); return put() }
+      if (a === 'addLink') { const label = S.view.labels.find((x) => !chain.some((l) => l.label === x)) || 'opus'; chain.push({ label, model: usual(label) }); return put() }
+      if (a === 'dup') {
+        const c = { ...r, key: uniqueKey(r.key), name: r.name + ' (copy)' }
+        delete c.orig
+        S.d.rows.push(c)
+        S.d.board.place[c.key] = columnOf(r)
+        S.panel = { kind: 'station', i: S.d.rows.length - 1 }
+        return render()
+      }
+      if (a === 'rmSt') { delete S.d.board.place[r.key]; S.d.rows.splice(p.i, 1); S.panel = null; return render() }
+    }
   })
   document.addEventListener('change', (ev) => {
-    const t = ev.target, e = S.edit
-    if (t.id === 'repo') { S.edit = null; S.focus = ''; return load(t.value) }
-    if (!e) return
-    if (t.dataset.act === 'label') { const l = e.chain[Number(t.dataset.i)]; l.label = t.value; l.model = usual(t.value) }
-    if (t.id === 'e-effort') e.effort = t.value
-    e.result = null; e.saved = ''
-    drawer()
+    const t = ev.target
+    if (t.id === 'repo') {
+      if (dirty() && !S.leave) { S.leave = true; S.toast = { text: 'There are unsaved changes: Save or Discard them, or pick the repository again to drop them.', warn: true }; t.value = S.repo; return render() }
+      S.leave = false; S.focus = ''; return load(t.value)
+    }
+    const p = S.panel
+    if (!p || !S.d) return
+    if (p.kind === 'station') {
+      const r = S.d.rows[p.i]
+      if (t.id === 's-bot') r.bot = t.value
+      else if (t.id === 's-col') S.d.board.place[r.key] = t.value
+      else if (t.id === 's-effort') r.effort = t.value
+      else if (t.dataset.act === 'label') { const c = chainOf(r.chain); c[Number(t.dataset.k)] = { label: t.value, model: usual(t.value) }; r.chain = c.map((l) => `${l.label}:${l.model}`).join(',') }
+      else return
+      return render()
+    }
   })
   document.addEventListener('input', (ev) => {
-    const t = ev.target, e = S.edit
-    if (!e) return
-    if (t.id === 'e-cron') e.cron = t.value
-    else if (t.id === 'e-pre') e.precheck = t.value
-    else if (t.dataset.act === 'model') e.chain[Number(t.dataset.i)].model = t.value
-    else return
-    e.result = null; e.saved = ''
-    // Update the footer and hint without redrawing the field being typed in.
-    const f = $('drawer').querySelector('footer [data-act="review"]')
-    if (f) f.disabled = Object.keys(draft()).length === 0
-    else drawer()
-    const h = $('e-cron') && $('e-cron').parentElement.querySelector('.hint')
-    if (h && t.id === 'e-cron') h.textContent = cronWordsLocal(e.cron) + ' · in ' + tz()
+    const t = ev.target, p = S.panel
+    if (!p || !S.d) return
+    if (p.kind === 'station') {
+      const r = S.d.rows[p.i]
+      const map = { 's-name': 'name', 's-cron': 'cron', 's-pre': 'precheck', 's-sec': 'section', 's-task': 'task', 's-grace': 'grace' }
+      if (map[t.id]) r[map[t.id]] = t.value
+      else if (t.id === 's-key') setKey(r, t.value.trim())
+      else if (t.dataset.act === 'model') { const c = chainOf(r.chain); c[Number(t.dataset.k)].model = t.value.trim(); r.chain = c.map((l) => `${l.label}:${l.model}`).join(',') }
+      else return
+      if (t.id === 's-cron' && $('s-cron-h')) $('s-cron-h').textContent = cronHint(r.cron)
+    } else if (p.kind === 'bot') {
+      const b = S.d.board.bots[p.i]
+      if (t.id === 'b-name') renameBot(b, t.value)
+      else if (t.id === 'b-role') b.role = t.value
+      else if (t.id === 'b-purpose') b.purpose = t.value
+      else if (t.id === 'b-folder') b.folder = t.value
+      else return
+    } else if (p.kind === 'col') {
+      const c = S.d.board.columns[p.i]
+      if (t.id === 'c-name') c.name = t.value
+      else if (t.id === 'c-note') c.note = t.value
+      else return
+    } else return
+    boardOnly()
   })
-  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && S.edit) { S.edit = null; render() } })
-  $('reload').onclick = () => { S.edit = null; load(S.repo) }
+  // The board and the save bar follow the drawer's fields as they are typed; the drawer itself is not redrawn.
+  function boardOnly() {
+    const sc = $('main').scrollTop
+    render(true)
+    $('main').scrollTop = sc
+  }
+  // Drag a tile onto another cell: another bot, another column.
+  document.addEventListener('dragstart', (ev) => {
+    const t = ev.target.closest && ev.target.closest('.tile')
+    if (!t) return
+    S.drag = Number(t.dataset.i)
+    ev.dataTransfer.effectAllowed = 'move'
+    ev.dataTransfer.setData('text/plain', t.dataset.i)
+  })
+  document.addEventListener('dragover', (ev) => {
+    const c = ev.target.closest && ev.target.closest('.cell[data-col]')
+    if (!c || S.drag === null) return
+    ev.preventDefault()
+    document.querySelectorAll('.cell.over').forEach((x) => x !== c && x.classList.remove('over'))
+    c.classList.add('over')
+  })
+  document.addEventListener('drop', (ev) => {
+    const c = ev.target.closest && ev.target.closest('.cell[data-col]')
+    if (!c || S.drag === null) return
+    ev.preventDefault()
+    const r = S.d.rows[S.drag]
+    S.drag = null
+    if (!r) return
+    r.bot = c.dataset.bot
+    S.d.board.place[r.key] = c.dataset.col
+    render()
+  })
+  document.addEventListener('dragend', () => { S.drag = null; document.querySelectorAll('.cell.over').forEach((x) => x.classList.remove('over')) })
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && S.panel) { S.panel = null; render() } })
+  window.addEventListener('beforeunload', (ev) => { if (dirty()) { ev.preventDefault(); ev.returnValue = '' } })
+  $('reload').onclick = () => {
+    if (dirty() && !S.leave) { S.leave = true; S.toast = { text: 'There are unsaved changes: press Reload again to drop them.', warn: true }; return render() }
+    S.leave = false
+    load(S.repo)
+  }
 
   // "Show this bot" left by Bot Metrics' canvas (or anything else on this machine): taken once.
   async function takeFocus() {
@@ -460,8 +773,7 @@
       if (!f) return false
       S.focus = f.bot || ''
       S.scrollTo = f.bot || ''
-      S.edit = null
-      if (f.repo !== S.repo || !S.view) await load(f.repo)
+      if ((f.repo !== S.repo || !S.view) && !dirty()) await load(f.repo)
       else render()
       return true
     } catch {

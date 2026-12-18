@@ -3,8 +3,8 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { assert, test } from 'orca/testing'
 import {
-  applySouls, botPrompt, botStates, changeStation, FOCUS_FILE, live, openPanel, readFactoryFile, repoInfo, setPaused, startJob,
-  stationProblems, takeFocus, teamView, writeFactoryFile, type Env, type Job
+  applyLive, applySouls, botPrompt, botStates, changeStation, FOCUS_FILE, live, liveTable, openPanel, readFactoryFile, repoInfo, saveTeam, setPaused, startJob,
+  stateDir, stationProblems, takeFocus, teamView, writeFactoryFile, type Env, type Job
 } from './core'
 import { git, makeMachine, SRC } from './fixture'
 
@@ -113,15 +113,15 @@ test('builds the Team view and saves one station only after checking it', async 
 
     // A preview changes nothing; a bad label or bot is refused; a stale read is refused; a good edit is written.
     const before = readFactoryFile(repo, 'stations.tsv')!
-    const p = changeStation(env, repo, 'check', { chain: 'opus:opus,sonnet:sonnet' }, v.hash, false)
+    const p = await changeStation(env, repo, 'check', { chain: 'opus:opus,sonnet:sonnet' }, v.hash, false)
     assert.deepEqual([p.ok, p.diff.length], [true, 2])
     assert.equal(readFactoryFile(repo, 'stations.tsv'), before)
-    const bad = changeStation(env, repo, 'check', { chain: 'gpt:gpt-6' }, v.hash, true)
+    const bad = await changeStation(env, repo, 'check', { chain: 'gpt:gpt-6' }, v.hash, true)
     assert.equal(bad.ok, false)
     assert.match(bad.problems[0], /model chain/)
-    assert.equal(changeStation(env, repo, 'check', {}, v.hash, true).problems[0], 'nothing changed')
-    assert.equal(changeStation(env, repo, 'check', { cron: '0 9 * * *' }, 'stale:1', true).conflict, true)
-    const ok = changeStation(env, repo, 'check', { cron: '0 9 * * *', effort: 'medium' }, v.hash, true)
+    assert.equal((await changeStation(env, repo, 'check', {}, v.hash, true)).problems[0], 'nothing changed')
+    assert.equal((await changeStation(env, repo, 'check', { cron: '0 9 * * *' }, 'stale:1', true)).conflict, true)
+    const ok = await changeStation(env, repo, 'check', { cron: '0 9 * * *', effort: 'medium' }, v.hash, true)
     assert.equal(ok.ok, true)
     const after = readFactoryFile(repo, 'stations.tsv')!
     assert.ok(after.includes('\tGilfoyle\tCheck (large)\tfable:claude-fable-5-2,codex:gpt-6.3-astra,opus:opus\tmedium\t0 9 * * *\t'))
@@ -131,6 +131,91 @@ test('builds the Team view and saves one station only after checking it', async 
     // The Configure step's save now also checks bot names and model labels.
     const renamed = after.replace('\tGilfoyle\tCheck (large)', '\tGilfoyl\tCheck (large)')
     assert.match(writeFactoryFile(repo, 'stations.tsv', renamed, v.bots.map((b) => b.name)).problems.join('\n'), /bot Gilfoyl is not in the team/)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('edits the whole board: bots, columns and stations, saved together and handed to the scheduler at once', async () => {
+  const { env, repo, root } = makeMachine()
+  try {
+    await until(env, 'install', repo, 'dev')
+    // factory/ on origin/main, as after Go live.
+    git(repo, 'add', 'factory')
+    git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'factory')
+    git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+    const v = await teamView(env, repo)
+    assert.equal(v.boardSaved, false)
+    assert.deepEqual(v.columns.map((c) => c.name), ['Plan', 'Build', 'Check', 'Ship', 'Ops'])
+    assert.equal(v.live.active, true)
+    assert.equal(v.boardHash, '')
+    const all = v.bots.flatMap((b) => b.rows).concat(v.orphans).sort((a, b) => a.line - b.line)
+    const rows = all.map((s) => ({ orig: s.key, key: s.key, bot: s.bot, name: s.name, chain: s.chainText, effort: s.effort, cron: s.cron, grace: s.grace, precheck: s.precheck, section: s.section, task: s.task }))
+    const board = { bots: v.board.bots.map((b) => ({ ...b })), columns: v.board.columns.map((c) => ({ ...c })), place: {} as Record<string, string> }
+    const before = readFactoryFile(repo, 'stations.tsv')!
+
+    // Nothing changed: refused.
+    assert.deepEqual((await saveTeam(env, repo, { rows, board, hash: v.hash, boardHash: v.boardHash }, true)).problems, ['nothing changed'])
+
+    // Rename a column, add one, add a bot with a station in it, rename Gilfoyle (his stations follow), drop the digest.
+    board.columns[3].name = 'Release'
+    board.columns.push({ id: 'growth', name: 'Growth', note: 'marketing', color: 'pnk' })
+    board.bots.push({ name: 'Erin', folder: 'erin', role: 'Growth', purpose: 'Writes launch posts.' })
+    board.bots.find((b) => b.name === 'Gilfoyle')!.name = 'Gil'
+    const next = rows.filter((r) => r.key !== 'digest').map((r) => (r.bot === 'Gilfoyle' ? { ...r, bot: 'Gil' } : r))
+    next.push({ key: 'launch-post', bot: 'Erin', name: 'Launch post', chain: 'sonnet:sonnet', effort: 'low', cron: '0 10 * * 1', grace: '720', precheck: '-', section: 'jared', task: 'a launch post' } as typeof rows[number])
+    board.place['launch-post'] = 'growth'
+    board.place['check'] = 'check' // its default: not written
+
+    // A bad row is refused with nothing written.
+    const bad = await saveTeam(env, repo, { rows: [...next, { key: 'Bad Key', bot: 'Nobody', name: 'x', chain: 'gpt:x', effort: 'high', cron: '* *', grace: '10', precheck: '-', section: 'x', task: '-' }], board, hash: v.hash, boardHash: v.boardHash }, true)
+    assert.equal(bad.ok, false)
+    const probs = bad.problems.join('\n')
+    assert.match(probs, /station key "Bad Key"/)
+    assert.match(probs, /bot Nobody is not in the team/)
+    assert.match(probs, /model chain "gpt:x"/)
+    assert.match(probs, /5 cron fields/)
+    assert.equal(readFactoryFile(repo, 'stations.tsv'), before)
+
+    const pre = await saveTeam(env, repo, { rows: next, board, hash: v.hash, boardHash: v.boardHash }, false)
+    assert.equal(pre.ok, true, pre.problems.join('\n'))
+    assert.ok(pre.diff.some((d) => d.kind === '-' && d.text.startsWith('digest\t')))
+    assert.ok(pre.diff.some((d) => d.kind === '+' && d.text.startsWith('launch-post\tErin\t')))
+    assert.ok(pre.boardDiff.length > 0)
+    assert.equal(readFactoryFile(repo, 'stations.tsv'), before)
+
+    const saved = await saveTeam(env, repo, { rows: next, board, hash: v.hash, boardHash: v.boardHash }, true)
+    assert.equal(saved.ok, true, saved.problems.join('\n'))
+    const after = readFactoryFile(repo, 'stations.tsv')!
+    assert.ok(!after.includes('\ndigest\t'))
+    assert.ok(after.includes('\ncheck\tGil\tCheck (large)\t'))
+    assert.ok(after.startsWith(before.split('\n')[0] + '\n'), 'comments stay')
+    const tj = JSON.parse(fs.readFileSync(path.join(repo, 'factory', 'team.json'), 'utf8'))
+    assert.deepEqual(tj.place, { 'launch-post': 'growth' })
+    assert.equal(tj.columns[3].name, 'Release')
+    assert.ok(tj.bots.some((b: { name: string }) => b.name === 'Erin'))
+
+    // The scheduler gets it at once: a copy beside the git state, over main's table.
+    const live = path.join((await stateDir(repo))!, 'live')
+    assert.equal(fs.readFileSync(path.join(live, 'stations.tsv'), 'utf8'), after)
+    assert.equal(fs.readFileSync(path.join(live, 'stations.base'), 'utf8').trim(), git(repo, 'rev-parse', 'origin/main:factory/stations.tsv'))
+    assert.equal(saved.live?.active, true)
+
+    const v2 = await teamView(env, repo)
+    assert.equal(v2.boardSaved, true)
+    assert.equal(v2.bots.find((b) => b.name === 'Erin')!.rows[0].column, 'growth')
+    assert.equal(v2.bots.find((b) => b.name === 'Gil')!.rows.length >= 2, true)
+    assert.deepEqual(v2.orphans, [])
+    // A stale read is refused.
+    assert.equal((await saveTeam(env, repo, { rows: next, board, hash: v.hash, boardHash: v.boardHash }, true)).conflict, true)
+
+    // Once main has the same table, the copy goes.
+    git(repo, 'add', 'factory')
+    git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'team')
+    git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+    assert.equal((await applyLive(repo)).active, true)
+    assert.equal(fs.existsSync(live), false)
+    assert.match((await liveTable(repo)).note, /same as origin\/main/)
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }

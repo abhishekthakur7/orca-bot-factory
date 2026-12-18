@@ -171,3 +171,106 @@ export function configValues(text: string, keys: readonly string[]): { key: stri
   }
   return out
 }
+
+// ---------- the editable board: columns, bots and whole-table edits ----------
+
+/** A column of the Team board (a stage of the workflow). `id` stays when the column is renamed. */
+export type Column = { id: string; name: string; note: string; color: string }
+export type BoardBot = { name: string; folder: string; role: string; purpose: string }
+/** factory/team.json: the team of this repository, the board's columns and which column each station sits in. */
+export type Board = { bots: BoardBot[]; columns: Column[]; place: Record<string, string> }
+
+export const COLORS = ['vio', 'blu', 'yel', 'grn', 'tea', 'org', 'pnk', 'red'] as const
+export const DEFAULT_COLUMNS: Column[] = [
+  { id: 'plan', name: 'Plan', note: 'shape issues', color: 'vio' },
+  { id: 'build', name: 'Build', note: 'ready → PR', color: 'blu' },
+  { id: 'check', name: 'Check', note: 'one check per PR', color: 'yel' },
+  { id: 'ship', name: 'Ship', note: 'merge · release', color: 'grn' },
+  { id: 'ops', name: 'Ops', note: 'scheduled jobs', color: 'tea' }
+]
+
+/** The column a station sits in: its place in team.json, else the column of its section's stage, else the first. */
+export function columnOf(board: Pick<Board, 'columns' | 'place'>, key: string, section: string): string {
+  const ids = board.columns.map((c) => c.id)
+  const p = board.place[key]
+  if (p && ids.includes(p)) return p
+  const s = stageOf(section).toLowerCase()
+  return ids.includes(s) ? s : ids[0] ?? ''
+}
+
+/** A folder name for a bot (`Big Head` → `big-head`). */
+export const slug = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'bot'
+
+/** Problems with a board: names and ids present and unique, colors known, places pointing at columns. */
+export function boardProblems(b: Board): string[] {
+  const out: string[] = []
+  if (!Array.isArray(b.bots) || !Array.isArray(b.columns) || !b.place || typeof b.place !== 'object') return ['team.json needs bots, columns and place']
+  const seen = new Set<string>()
+  for (const x of b.bots) {
+    const n = String(x.name ?? '').trim()
+    if (!n) out.push('a bot needs a name')
+    else if (/[\t\n\r]/.test(n)) out.push(`bot name "${n}" cannot hold tabs or line breaks`)
+    else if (seen.has(n.toLowerCase())) out.push(`bot ${n} is in the team twice`)
+    seen.add(n.toLowerCase())
+  }
+  if (!b.columns.length) out.push('the board needs at least one column')
+  const ids = new Set<string>()
+  for (const c of b.columns) {
+    if (!c.id || !/^[a-z0-9-]+$/.test(c.id)) out.push(`column id "${c.id}" needs lowercase letters, digits or -`)
+    else if (ids.has(c.id)) out.push(`column id ${c.id} is used twice`)
+    ids.add(c.id)
+    if (!String(c.name ?? '').trim()) out.push(`column ${c.id} needs a name`)
+    if (!(COLORS as readonly string[]).includes(c.color)) out.push(`column ${c.id}: color ${c.color} is not one of ${COLORS.join(', ')}`)
+  }
+  for (const [k, v] of Object.entries(b.place)) if (!ids.has(v)) out.push(`station ${k} is placed in column ${v}, which the board does not have`)
+  return out
+}
+
+/** One station row as the editor sends it: every column of the table, and `orig`, its key when it was read (none for a new one). */
+export type RowEdit = { orig?: string; key: string; bot: string; name: string; chain: string; effort: string; cron: string; grace: string; precheck: string; section: string; task: string }
+const FIELDS = ['key', 'bot', 'name', 'chain', 'effort', 'cron', 'grace', 'precheck', 'section', 'task'] as const
+
+/** The table with the editor's rows: comments stay where they are, each kept row replaces its old line in place, a row
+ *  left out is removed, new rows are added after the last station. Throws on a cell with a tab or a line break. */
+export function writeTable(before: string, rows: RowEdit[]): string {
+  const cell = (r: RowEdit, f: (typeof FIELDS)[number]) => {
+    const v = String(r[f] ?? '').trim().replace(/ {2,}/g, ' ')
+    if (/[\t\n\r]/.test(v)) throw Object.assign(new Error(`${f} of ${r.key || 'a new station'} cannot hold tabs or line breaks`), { code: 'invalid_params' })
+    return v || '-'
+  }
+  const line = (r: RowEdit) => FIELDS.map((f) => (f === 'chain' ? cell(r, f).replace(/\s*,\s*/g, ',') : cell(r, f))).join('\t')
+  const byOrig = new Map(rows.filter((r) => r.orig).map((r) => [r.orig as string, r]))
+  const lines = before.split('\n')
+  const trail = lines.length && lines[lines.length - 1] === '' ? (lines.pop(), true) : false
+  const out: string[] = []
+  let last = -1
+  for (const l of lines) {
+    if (!l.trim() || l.startsWith('#')) { out.push(l); continue }
+    const r = byOrig.get(l.split('\t')[0])
+    if (!r) continue
+    // An untouched row keeps its bytes; a changed one is written again from its cells.
+    const c = l.split('\t')
+    const was = c.length === 10 ? (Object.fromEntries(FIELDS.map((f, k) => [f, c[k]])) as RowEdit) : null
+    out.push(was && FIELDS.every((f) => cell(was, f) === cell(r, f)) ? l : line(r))
+    last = out.length - 1
+  }
+  const fresh = rows.filter((r) => !r.orig || !lines.some((l) => !l.startsWith('#') && l.split('\t')[0] === r.orig)).map(line)
+  out.splice(last < 0 ? out.length : last + 1, 0, ...fresh)
+  return out.join('\n') + (trail ? '\n' : '')
+}
+
+/** A line diff of any two texts (longest common subsequence); `line` is the line number in the new text for `+`, the old for `-`. */
+export function textDiff(before: string, after: string): DiffLine[] {
+  const a = before.split('\n'), b = after.split('\n')
+  const n = a.length, m = b.length
+  const L: number[][] = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0))
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = a[i] === b[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1])
+  const out: DiffLine[] = []
+  let i = 0, j = 0
+  while (i < n || j < m) {
+    if (i < n && j < m && a[i] === b[j]) { i++; j++ }
+    else if (i < n && (j >= m || L[i + 1][j] >= L[i][j + 1])) { out.push({ kind: '-', line: i + 1, text: a[i] }); i++ }
+    else { out.push({ kind: '+', line: j + 1, text: b[j] }); j++ }
+  }
+  return out
+}

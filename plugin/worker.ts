@@ -4,7 +4,7 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import {
   applySouls, botPrompt, botStates, changeStation, checks, defaultEnv, EDITABLE, lines, live, openPanel, readFactoryFile, repoInfo,
-  setPaused, startJob, takeFocus, team, teamView, writeFactoryFile, type Editable, type Env, type Job, type JobKind
+  saveTeam, setPaused, startJob, takeFocus, teamNames, teamView, writeFactoryFile, type Editable, type Env, type Job, type JobKind
 } from './core'
 
 const KINDS: JobKind[] = ['install', 'tests', 'github', 'golive']
@@ -64,7 +64,7 @@ export function activateWith(orca: OrcaWorkerApi, env: Env): void {
   orca.panels.handle('file.save', async ({ repo, name, text }) => {
     await repoArg(repo)
     if (typeof text !== 'string' || text.length > 200_000) throw bad('text is too long')
-    return writeFactoryFile(repo, fileArg(name), text, team(env).map((b) => b.name))
+    return writeFactoryFile(repo, fileArg(name), text, teamNames(env, repo))
   })
 
   orca.panels.handle('job.start', async ({ repo, kind, line }) => {
@@ -107,6 +107,34 @@ export function activateWith(orca: OrcaWorkerApi, env: Env): void {
       e[k] = v
     }
     return changeStation(env, repo, key, e, hash, Boolean(apply))
+  })
+
+  orca.panels.handle('team.save', async ({ repo, rows, board, hash, boardHash, apply }) => {
+    const info = await repoArg(repo)
+    if (!info.installed) throw bad('install the factory first')
+    if (typeof hash !== 'string' || typeof boardHash !== 'string') throw bad('send the fingerprints the Team view read')
+    if (!Array.isArray(rows) || rows.length > 500 || !board || typeof board !== 'object') throw bad('send the stations and the board')
+    const short = (v: unknown, max = 400) => {
+      if (v === undefined || v === null) return ''
+      if (typeof v !== 'string' || v.length > max) throw bad('every field must be a short text')
+      return v
+    }
+    const F = ['key', 'bot', 'name', 'chain', 'effort', 'cron', 'grace', 'precheck', 'section', 'task'] as const
+    const cleanRows = rows.map((r) => {
+      if (!r || typeof r !== 'object') throw bad('a station must be an object')
+      const o: Record<string, string> = {}
+      for (const f of F) o[f] = short((r as Record<string, unknown>)[f], f === 'task' ? 1000 : 400)
+      const orig = (r as Record<string, unknown>).orig
+      return { ...o, ...(typeof orig === 'string' && orig ? { orig } : {}) } as Parameters<typeof saveTeam>[2]['rows'][number]
+    })
+    const b = board as Record<string, unknown>
+    if (!Array.isArray(b.bots) || !Array.isArray(b.columns) || b.bots.length > 100 || b.columns.length > 30) throw bad('the board needs bots and columns')
+    const cleanBoard = {
+      bots: b.bots.map((x) => ({ name: short(x?.name, 60), folder: short(x?.folder, 60), role: short(x?.role, 120), purpose: short(x?.purpose, 600) })),
+      columns: b.columns.map((x) => ({ id: short(x?.id, 40), name: short(x?.name, 60), note: short(x?.note, 120), color: short(x?.color, 20) })),
+      place: Object.fromEntries(Object.entries(b.place && typeof b.place === 'object' ? (b.place as Record<string, unknown>) : {}).slice(0, 500).map(([k, v]) => [k.slice(0, 80), short(v, 40)]))
+    }
+    return saveTeam(env, repo, { rows: cleanRows, board: cleanBoard, hash, boardHash }, Boolean(apply))
   })
 
   orca.panels.handle('team.focus', async () => {
