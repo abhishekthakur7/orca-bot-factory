@@ -88,6 +88,11 @@ reset; FAKE_CLAUDE=1 tick "2026-11-30 10:01"; check "claude account out → code
 reset; FAKE_CLAUDE=1 FAKE_CODEX=1 tick "2026-11-30 10:01"; check "every model out → no run, slot skipped" "0 1" "$(creates) $(runs_n skip-limited)"
 FAKE_CLAUDE=1 FAKE_CODEX=1 tick "2026-11-30 10:05"; check "every model out → the skipped slot is not retried" "0 1" "$(creates) $(runs_n skip-limited)"
 tick "2026-11-30 10:11"; check "limit over → the next slot runs" 1 "$(creates)"
+# omp runs on OMP with an Anthropic API key: the Claude account's limit does not stop it, so it takes over the slot.
+reset; table "b|Dinesh|B|opus:opus,omp:anthropic/claude-opus-x|medium|*/10 * * * *|10|pre-yes.sh|builder-opus|-"
+tick "2026-11-30 10:01"; check "omp: account usable → opus first" yes "$(has "$(created 1)" "--agent claude --model opus")"
+reset; FAKE_CLAUDE=1 FAKE_CODEX=1 FAKE_FABLE=1 tick "2026-11-30 10:01"; check "omp: every Claude model out → omp on its API key" yes "$(has "$(created 1)" "--agent omp --model anthropic/claude-opus-x --effort medium")"
+check "omp: lease records the omp label" omp "$(jq -r .model "$N/b.lease")"
 reset; table "b|Dinesh|B|sonnet:sonnet|medium|*/10 * * * *|10|pre-yes.sh|builder-sonnet|-"
 FAKE_CLAUDE=1 tick "2026-11-30 10:01"; check "sonnet-only station, account out → no run" "0 1" "$(creates) $(runs_n skip-limited)"
 

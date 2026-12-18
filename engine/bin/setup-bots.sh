@@ -37,7 +37,7 @@ mk() { # bot name agent model effort trigger grace precheck section task
 		--runs-in new --results-to chat --trigger "$trig" --timezone "$TZ_" ${pc[@]+"${pc[@]}"} --enabled \
 		--prompt "$prompt" --json >/dev/null && echo "created $name"
 }
-suffix() { case "$1" in codex) echo " (GPT fallback)" ;; opus) echo " (Opus fallback)" ;; *) echo " ($1 fallback)" ;; esac; }
+suffix() { case "$1" in codex) echo " (GPT fallback)" ;; omp) echo " (API key fallback)" ;; opus) echo " (Opus fallback)" ;; *) echo " ($1 fallback)" ;; esac; }
 rows() { grep -v '^#' "$FACTORY_DIR/stations.tsv" | grep -v '^$'; }
 
 if [ "$MODE" = nhip ]; then
@@ -80,7 +80,7 @@ while IFS=$'\t' read -r key bot name chain eff cron grace pre sec task; do
 	i=0
 	for p in "${parts[@]}"; do
 		l="${p%%:*}" m="${p#*:}" a=claude n="$name" c="$pre"
-		[ "$l" = codex ] && a=codex
+		case "$l" in codex | omp) a="$l" ;; esac
 		[ "$i" = 0 ] || n="$name$(suffix "$l")"
 		[ "${#parts[@]}" = 1 ] || c="$B/lane.sh $labels $l${pre:+ $pre}"
 		mk "$bot" "$n" "$a" "$m" "$eff" "$cron" "$grace" "$c" "$sec" "$task"
