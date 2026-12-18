@@ -119,14 +119,15 @@ due="$(i=0; while IFS=$'\t' read -r k s; do
 done <<<"$SLOTS" | sort -n -k1,1 -k2,2 | cut -f3 | tr '\n' ' ')"
 
 # Model limits: read once per tick, only when a station is due or a lease exists (lane.sh's rules).
-# Every label other than codex runs on Claude, so the account's 5-hour/weekly limit stops it (claude-limited.sh).
+# Every label other than codex and omp runs on Claude, so the account's 5-hour/weekly limit stops it (claude-limited.sh).
+# omp runs on OMP with an Anthropic API key (pay per token, see docs/INSTALL.md): no subscription limit, so it is never limited here.
 LIM_fable=1 LIM_codex=1 LIM_claude=1
 if [ -n "$due" ] || ls "$N"/*.lease >/dev/null 2>&1; then
 	"$B/fable-limited.sh" 2>/dev/null && LIM_fable=0
 	"$B/codex-limited.sh" 2>/dev/null && LIM_codex=0
 	"$B/claude-limited.sh" account 2>/dev/null && LIM_claude=0
 fi
-limited() { case "$1" in fable) return "$LIM_fable" ;; codex) return "$LIM_codex" ;; *) return "$LIM_claude" ;; esac; }
+limited() { case "$1" in fable) return "$LIM_fable" ;; codex) return "$LIM_codex" ;; omp) return 1 ;; *) return "$LIM_claude" ;; esac; }
 
 # Release a lease: (b) past the station's TTL, (e) the run is over: Orca deletes a one-off run's automation when its run ends,
 # so a lease whose automation is no longer listed is released at once, `lease-ended` if the run marked it started, else
@@ -227,7 +228,7 @@ station() { # one station: precheck → machine slot → create → lease → .s
 	# Every model of the chain is out of limit: a run would die at once and wake up stale at the reset, so skip this slot.
 	# A limit with no reset time ends after FACTORY_CODEX_PROBE_MIN minutes, and then a probe run goes out as before.
 	if [ -z "$chosen" ]; then put "$N/$k.slot" "$s"; rm -f "$N/$k.wait"; log_run nhip "$k" skip-limited 0 "$chain"; return 0; fi
-	[ "$chosen" = codex ] && agent=codex
+	case "$chosen" in codex | omp) agent="$chosen" ;; esac
 	local prompt="Project: $P ($M, GitHub $FACTORY_REPO). Station: $sec. Follow $FACTORY_DIR/RUN.md."
 	[ "$task" = - ] || prompt="$prompt Task for this run: $task."
 	prompt="$prompt Lease: $k:$NOW." # the run's own <at>: an old run's lease.sh never touches a new run's lease

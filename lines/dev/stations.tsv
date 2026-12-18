@@ -1,8 +1,9 @@
 # The project's station table: the single source for the Nhịp schedule (factory/bin/tick.sh) and for the older "stations" mode (setup-bots.sh). See #118.
 # Columns are separated by TAB; an empty cell is "-".
 # key: the lease name and the state file name ($STATE/nhip/<key>.*). chain: <label>:<model>, in order of preference when a model is limited
-#   (the agent is codex for the codex label, claude otherwise; codex and fable have their own limits, every claude label stops at the
-#   account's 5-hour/weekly limit; when every model is out, the slot is skipped).
+#   (the agent is codex for the codex label, omp for the omp label, claude otherwise; codex and fable have their own limits, every claude
+#   label stops at the account's 5-hour/weekly limit; omp runs Claude through OMP on an Anthropic API key, billed per token and never
+#   limited, e.g. opus:opus,omp:anthropic/claude-opus-5-5 (docs/INSTALL.md); when every model is out, the slot is skipped).
 # grace (minutes): 10 for intraday schedules (a missed slot is dropped), 720 for daily/weekly ones (run once when the machine wakes).
 # precheck: a command in factory/bin; exit 0 means there is work.
 # chain script:- (token diet, 2026-12-14): no model; the task column is a factory/bin script the tick starts in the background.

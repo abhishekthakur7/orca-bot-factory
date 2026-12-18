@@ -119,6 +119,31 @@ named in the `task` column (the dev line's `ship` and `digest`). The dev line's 
 Opus (`size:large`, effort medium) and Sonnet; `check` on Fable → GPT → Opus for large PRs and
 `check-small` on Sonnet → Opus for small ones; `factory/bin/squeeze.sh` lets Haiku shorten long logs.
 
+### Optional: an Anthropic API key through OMP
+
+When the Claude account hits its 5-hour or weekly limit, every `opus`, `sonnet`, `haiku` and `fable`
+model stops. The `omp` label keeps a station going on an Anthropic API key instead: the run goes to
+[OMP](https://github.com/can1357/oh-my-pi) (the agent Orca ships as "OMP") with
+`--model anthropic/<model id>`, billed per token, and the tick never counts it as limited. Put it last
+in a chain so it only runs when Claude is out, for example `opus:opus,omp:anthropic/claude-opus-5-5`.
+
+1. Create a key at [platform.claude.com](https://platform.claude.com/settings/keys) (set a spend limit
+   on the workspace, since bots can spend a lot).
+2. Give the key to OMP only, so Claude Code keeps using your subscription. Either put it in OMP's own
+   env file:
+   ```sh
+   mkdir -p ~/.omp && touch ~/.omp/.env && chmod 600 ~/.omp/.env
+   echo 'ANTHROPIC_API_KEY=sk-ant-...' >> ~/.omp/.env   # or open the file in an editor
+   ```
+   or add `ANTHROPIC_API_KEY` to OMP's environment in Orca: **Settings → Agents → OMP**. Do **not**
+   export it in your shell profile or Claude Code's environment: Claude Code would then bill every Claude
+   bot to the key instead of the subscription. An OMP Anthropic login (`/login anthropic`) outranks the key;
+   log out of it if you want OMP on the key.
+3. Check it: `omp models anthropic` lists the models, and
+   `omp -p --model anthropic/claude-opus-5-5 "say ok"` answers.
+4. Add `omp:anthropic/<model>` to the chains you want (in `stations.tsv` or in the Team panel), commit
+   and merge `factory/`.
+
 ## 6. Adapt it to your project
 
 These parts are written for Puff. Change them to fit your repo:

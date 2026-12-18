@@ -43,6 +43,8 @@ test('checks the bot, the model chain and the effort of a row', () => {
   assert.match(rowProblems(row('opus:opus', 'high', 'Gilfoyl'), team)[0], /bot Gilfoyl is not in the team/)
   assert.deepEqual(rowProblems(row('opus:opus', 'high', 'big head'), team), [])
   assert.equal(parseChain('opus:opus, sonnet:sonnet'), null)
+  assert.deepEqual(rowProblems(row('opus:opus,omp:anthropic/claude-opus-5-5'), team), [])
+  assert.deepEqual(parseChain('omp:anthropic/claude-opus-5-5'), [{ label: 'omp', model: 'anthropic/claude-opus-5-5' }])
 })
 
 test('edits one station and keeps every other byte', () => {
