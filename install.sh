@@ -2,8 +2,8 @@
 # Installs the factory engine and one line into a git repository, as <repo>/factory/.
 #   install.sh [--line <name>] [--force] <path to your repo>
 # Code (factory/bin, factory/tests, factory/vm, factory/spec, factory/RUN.md) is always replaced by this version.
-# The line's own files (config.sh, stations.tsv, PLAYBOOK.md, roles/, brief.tsv, RUN-line.md...) are copied only when
-# missing, so your edits survive an update; --force replaces them too, except config.sh, which is never overwritten.
+# The line's own files (stations.tsv, PLAYBOOK.md, roles/, brief.tsv, RUN-line.md...) are updated while you have not edited
+# them; a file you edited is kept and named. --force replaces them too, except config.sh, which is never overwritten.
 # A fresh config.sh gets FACTORY_REPO, FACTORY_OWNER, FACTORY_BASE and FACTORY_MAIN_CHECKOUT filled in from the repo.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd -P)"
@@ -37,17 +37,30 @@ mkdir -p "$f/spec" && cp "$here"/engine/spec/* "$f/spec/"
 # A line's vm/ (the dev line's QA guest image tools) is code too.
 [ ! -d "$src/vm" ] || { rm -rf "$f/vm"; cp -R "$src/vm" "$f/vm"; }
 
-# 2. The line's own files.
-fresh_config=0
-for item in "$src"/*; do
-	name="$(basename "$item")"
-	case "$name" in bin | tests | vm) continue ;; esac
-	if [ "$name" = config.sh ]; then
-		[ -e "$f/config.sh" ] || { cp "$item" "$f/config.sh"; fresh_config=1; }
+# 2. The line's own files, one by one. A file still as an earlier version shipped it is replaced; one you edited is kept and named.
+# .factory-files holds "<sha256> <path>" of each file as shipped; lines-shipped.sha256 knows the releases from before that record.
+sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
+fresh_config=0 kept="" record="$f/.factory-files"
+touch "$record"; : >"$record.tmp"
+while IFS= read -r rel; do
+	item="$src/$rel" to="$f/$rel"
+	if [ "$rel" = config.sh ]; then
+		[ -e "$to" ] || { cp "$item" "$to"; fresh_config=1; }
 		continue
 	fi
-	if [ ! -e "$f/$name" ] || [ "$force" = 1 ]; then rm -rf "${f:?}/$name"; cp -R "$item" "$f/$name"; fi
-done
+	new="$(sha "$item")"
+	if [ -e "$to" ] && [ "$force" = 0 ]; then
+		cur="$(sha "$to")"
+		if [ "$cur" != "$new" ] && ! grep -qxF "$cur $rel" "$record" && ! grep -qxF "$cur $line/$rel" "$here/lines-shipped.sha256"; then
+			kept="$kept  factory/$rel"$'\n'
+			grep -F " $rel" "$record" | awk -v r="$rel" '$2 == r' >>"$record.tmp" || true
+			continue
+		fi
+	fi
+	mkdir -p "$(dirname "$to")"; cp "$item" "$to"
+	echo "$new $rel" >>"$record.tmp"
+done < <(cd "$src" && find . -type f ! -name .DS_Store | sed 's#^\./##' | grep -vE '^(bin|tests|vm)/' | sort)
+mv "$record.tmp" "$record"
 
 # 3. A fresh config.sh points at this repo.
 if [ "$fresh_config" = 1 ]; then
@@ -68,10 +81,14 @@ PY
 	set_cfg FACTORY_MAIN_CHECKOUT "$dest"
 fi
 
-rev="$(git -C "$here" rev-parse --short HEAD 2>/dev/null || echo unknown)"
-printf 'engine %s\nline %s\n' "$rev" "$line" >"$f/.factory-version"
+version="$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' "$here/orca-plugin.json" | head -1)"
+# The commit, only from this repository's own .git: a plugin folder has none, and must not report the one of a folder above it.
+rev="v$version"; [ ! -e "$here/.git" ] || rev="$(git -C "$here" rev-parse --short HEAD 2>/dev/null || echo "v$version")"
+printf 'engine %s\nline %s\nversion %s\n' "$rev" "$line" "$version" >"$f/.factory-version"
 
 echo "Installed the factory engine ($rev) and the '$line' line into $f"
+[ -z "$kept" ] || printf 'Kept because you edited them (compare with %s):\n%s' "$src" "$kept"
+[ "${FACTORY_UPDATE:-0}" = 0 ] || exit 0 # update.sh does the next steps itself
 [ "$fresh_config" = 1 ] && echo "New factory/config.sh: check every value (FACTORY_REPO, FACTORY_TZ, FACTORY_CHAT_LANGUAGE...)."
 cat <<EOF
 Next:

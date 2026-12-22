@@ -28,8 +28,9 @@ cd /path/to/your-repo
 ```
 
 This creates `factory/`: the engine and dev line scripts in `factory/bin`, their tests in `factory/tests`, and the
-line's playbook, stations, role notes and a new `config.sh`. To update later, run the same command: scripts and
-tests are replaced, your edited files are kept.
+line's playbook, stations, role notes and a new `config.sh`. To update later, once `factory/` is pushed, run
+`~/orca-bot-factory/update.sh /path/to/your-repo` or press **Update** in the panel: it commits the new version to `origin/<base>`,
+where the bots run it from. Scripts, tests and files you have not edited are replaced; your edited files are kept and named.
 
 ## 2. Point it at your repository
 

@@ -43,8 +43,8 @@ The `orca` command ships inside the app: `/Applications/Orca.app/Contents/Resour
 9. Commit `factory/` to the base branch and push. Station runs work in fresh worktrees of `origin/<base>`.
 10. `factory/bin/setup-bots.sh`, then `orca automations list` shows `<project> · Nhịp` and `Watch: <project> Nhịp switched off`.
 
-Update later with the same `install.sh` command. It replaces scripts and tests, and keeps `config.sh` and the
-line's files, unless the owner asks for `--force`.
+Update later with `update.sh <repo>`: it commits the new version of `factory/` to `origin/<base>` (a pull request when the push
+is refused) and refreshes the scheduler. It keeps `config.sh` and every line file the owner edited, and names them.
 
 ## Change a station
 

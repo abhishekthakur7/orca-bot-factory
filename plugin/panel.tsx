@@ -1,7 +1,7 @@
 // The Bot Factory panel: six steps from an empty repository to a running bot team.
 // No build step: Orca strips the types and compiles the JSX when the panel loads.
 import {
-  atom, Badge, Button, Callout, Card, CodeView, Heading, KeyValue, plugin, read, Row, Select, set, Stack, Tab, Table, Tabs,
+  atom, Badge, Button, Callout, Card, CodeView, Heading, KeyValue, plugin, read, Row, Select, set, Stack, Switch, Tab, Table, Tabs,
   Text, Textarea, type PanelContext
 } from 'orca'
 import type { BotState, Check, Editable, Job, JobKind } from './core'
@@ -140,6 +140,8 @@ function Install() {
   const v = read(view)
   const info = v?.repo
   const ready = Boolean(info?.ok)
+  // On origin/<base> already: Update changes what runs. Before that, install.sh only fills the checkout.
+  const onBase = info?.running !== null && info?.running !== undefined
   return (
     <Step n={2} title="Install into the repository" state={!ready ? 'blocked' : info?.installed ? (info.missing.length ? 'warn' : 'done') : 'todo'}>
       {info?.problem ? <Callout tone="warning">{info.problem}</Callout> : null}
@@ -158,12 +160,24 @@ function Install() {
           {info.missing.join(', ')}: a build-and-test script the gate runs, the notes every bot reads first, and the issue template.
         </Callout>
       ) : null}
+      {v?.update.ready ? (
+        <Callout tone="accent" title={`Version ${v.update.version} is ready`}>
+          {`This repository runs ${info?.running || 'an earlier version'}. Update pushes one commit to origin/${info?.base ?? 'main'} that touches only factory/, and the bots use it within 5 minutes.`}
+        </Callout>
+      ) : null}
       <Row gap="sm" align="end">
         <Select label="Line" value={read(line)} options={(v?.lines ?? ['dev']).map((l) => ({ value: l, label: l }))} onChange={(x) => set(line, x)} />
-        <Button icon="download" disabled={!ready || read(busy) || (info?.installed ? !info.installed.managed : false)} onPress={() => start('install')}>{info?.installed ? 'Update' : 'Install'}</Button>
+        <Button icon="download" disabled={!ready || read(busy) || (info?.installed ? !info.installed.managed : false)} onPress={() => start(onBase ? 'update' : 'install')}>{info?.installed ? 'Update' : 'Install'}</Button>
       </Row>
       <Text muted size="xs">Copies the engine and the line into factory/. Your config.sh and edited line files are kept on update.</Text>
-      <JobOut kind="install" />
+      {onBase ? (
+        <Switch label={`Update this repository by itself after a plugin update (pushes to origin/${info?.base ?? 'main'})`} checked={v?.update.auto ?? false} onChange={async (on) => {
+          const r = await call(() => plugin.request('update.auto', { repo: read(repo), on }))
+          const now = read(view)
+          if (r && now) set(view, { ...now, update: { ...now.update, auto: r.auto } })
+        }} />
+      ) : null}
+      <JobOut kind={onBase ? 'update' : 'install'} />
     </Step>
   )
 }

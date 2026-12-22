@@ -13,11 +13,12 @@ test('walks the steps for an installed, unpushed repo', async () => {
       'repos.list': () => ({ repos: [{ name: 'app', path: '/r/app' }] }),
       'checks.get': () => ({ checks: [{ id: 'gh', label: 'GitHub CLI', ok: true, detail: 'gh 2.63' }, { id: 'jq', label: 'jq', ok: false, detail: 'not found', fix: 'brew install jq' }] }),
       'overview.get': ({ repo }) => ({
-        repo: repo ? { path: repo, ok: true, name: 'app', slug: 'acme/app', base: 'main', installed: { engine: 'abc', line: 'dev', managed: true }, missing: ['AGENTS.md'], uncommitted: true, notPushed: true } : null,
+        repo: repo ? { path: repo, ok: true, name: 'app', slug: 'acme/app', base: 'main', installed: { engine: 'abc', line: 'dev', managed: true }, running: null, missing: ['AGENTS.md'], uncommitted: true, notPushed: true } : null,
         lines: ['dev'],
         bots,
         live: repo ? { automation: null, enabled: false, paused: false, lastTick: null } : null,
-        jobs: []
+        jobs: [],
+        update: { version: '0.6.0', ready: false, auto: false }
       }),
       'file.get': () => ({ text: 'FACTORY_TZ="UTC"\n' }),
       'bots.prompt': () => ({ prompt: 'orca bot create --offer --name "Monica"' })
