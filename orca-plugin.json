@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "bot-factory",
   "name": "Bot Factory: AI Agent Team",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Set up and run a team of AI coding agents that build, review, test and ship your app from GitHub issues. One panel installs the factory into a repository, brings the nine bots up and starts the scheduler; the Team panel shows every station by stage and lets you edit bots, columns and stations.",
   "license": "MIT",
   "repository": "https://github.com/ngoclinh93qt/orca-bot-factory",

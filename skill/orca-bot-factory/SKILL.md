@@ -41,7 +41,7 @@ The `orca` command ships inside the app: `/Applications/Orca.app/Contents/Resour
    for each Claude bot's `<bot home>/.claude/settings.json` (fewer plugins and tools loaded into every call).
    Never press Create or approve anything for the owner.
 9. Commit `factory/` to the base branch and push. Station runs work in fresh worktrees of `origin/<base>`.
-10. `factory/bin/setup-bots.sh`, then `orca automations list` shows `<project> · Nhịp`.
+10. `factory/bin/setup-bots.sh`, then `orca automations list` shows `<project> · Nhịp` and `Watch: <project> Nhịp switched off`.
 
 Update later with the same `install.sh` command. It replaces scripts and tests, and keeps `config.sh` and the
 line's files, unless the owner asks for `--force`.

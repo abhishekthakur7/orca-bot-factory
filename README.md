@@ -98,7 +98,8 @@ steps, for a repository Orca already knows.
    bot's SOUL.md (the old one is kept as SOUL.orig.md).
 5. **GitHub**: `setup-github.sh` (labels, board, digest issue, and branch protection on the base branch: a PR with a green gate, no force-push; set `FACTORY_PROTECT_BRANCH=0` in `config.sh` to skip).
 6. **Go live**: once `factory/` is committed and pushed, `setup-bots.sh` creates the one Nhịp
-   automation. **Pause** and **Resume** stop and restart dispatching.
+   automation, and a watch that tells you if Nhịp is ever switched off. **Pause** and **Resume** stop
+   and restart dispatching.
 
 A second panel, **Bot Factory · Team**, shows the whole team at once and is its editor: one row per bot (its face, role
 and whether Orca has it with its factory soul), one column per stage of the workflow, and in each cell the bot's
