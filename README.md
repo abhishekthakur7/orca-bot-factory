@@ -107,6 +107,8 @@ the running scheduler: Nhịp runs `factory/` from `origin/<base>`, so the saved
 same table the copy is dropped; if main's table moves on first, main wins and the copy is dropped. Commit `factory/`
 and merge it to keep the change. Bot Metrics' canvas opens this panel, on one bot when you click its name.
 
+<img src="docs/images/team.jpg" alt="The Team panel: a row per bot, its stations under each stage with their schedule and model chain, and the day's schedule below" width="100%">
+
 ```sh
 orca plugin install ngoclinh93qt/orca-bot-factory      # then again with --approve <fingerprint>
 orca plugin open ngoclinh93qt.bot-factory --panel bot-factory
