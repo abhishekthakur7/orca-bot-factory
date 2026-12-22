@@ -3,7 +3,7 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { assert, test } from 'orca/testing'
 import {
-  applyLive, applySouls, botPrompt, botStates, changeStation, FOCUS_FILE, live, liveTable, openPanel, readFactoryFile, repoInfo, saveTeam, setPaused, startJob,
+  applyLive, applySouls, botPrompt, botStates, changeStation, FOCUS_FILE, live, liveTable, openPanel, readFactoryFile, repoInfo, saveTeam, setBotModel, setPaused, startJob,
   stateDir, stationProblems, takeFocus, teamView, writeFactoryFile, type Env, type Job
 } from './core'
 import { git, makeMachine, SRC } from './fixture'
@@ -66,6 +66,10 @@ test('finds the team in Orca, prompts for the missing bots and writes their soul
     assert.equal(by.Laurie.soul, 'factory')
     assert.equal(by.Monica.home, null)
     assert.ok(by.Dinesh.stations.includes('build-opus'))
+    assert.deepEqual(s.filter((b) => b.coordinator).map((b) => b.name), ['Monica'])
+    assert.match(by.Dinesh.job, /^Turns a ready issue into/)
+    // A renamed coordinator (or a team.json from before the mark) is still the coordinator: its folder says so.
+    assert.equal(botStates(env, repo, [{ name: 'Mona', folder: 'monicai', role: '', purpose: 'Plans.' }])[0].coordinator, true)
 
     const prompt = botPrompt(env)
     assert.equal(prompt.split('\n').filter((l) => l.includes(' bot create --offer ')).length, 7)
@@ -192,6 +196,7 @@ test('edits the whole board: bots, columns and stations, saved together and hand
     assert.ok(after.startsWith(before.split('\n')[0] + '\n'), 'comments stay')
     const tj = JSON.parse(fs.readFileSync(path.join(repo, 'factory', 'team.json'), 'utf8'))
     assert.deepEqual(tj.place, { 'launch-post': 'growth' })
+    assert.deepEqual(Object.keys(tj.bots[0]), ['name', 'folder', 'role', 'purpose'])
     assert.equal(tj.columns[3].name, 'Release')
     assert.ok(tj.bots.some((b: { name: string }) => b.name === 'Erin'))
 
@@ -237,6 +242,28 @@ test('takes a "show this bot" ask once, and opens the Team panel through the orc
     assert.deepEqual(await openPanel(env, 'team'), { opened: true, detail: 'ngoclinh93qt.bot-factory' })
     assert.equal(fs.readFileSync(path.join(root, 'opened.log'), 'utf8').trim(), 'plugin open ngoclinh93qt.bot-factory --panel team --json')
     assert.equal((await openPanel(env, 'nope')).opened, false)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('sets the model a bot chats on through the orca CLI, by id', async () => {
+  const { env, root } = makeMachine()
+  const calls = () => fs.readFileSync(path.join(root, 'botset.log'), 'utf8').trim().split('\n')
+  try {
+    assert.equal(botStates(env).find((b) => b.name === 'Dinesh')!.agent, 'claude')
+    assert.equal(botStates(env).find((b) => b.name === 'Monica')!.agent, null)
+    const r = await setBotModel(env, 'DINESH', ' opus ', '')
+    assert.deepEqual([r.id, r.model, r.effort], ['dinesh', 'opus', 'high'])
+    await setBotModel(env, 'Dinesh', '', 'high')
+    assert.deepEqual(calls(), ['bot set --bot dinesh --model opus --json', 'bot set --bot dinesh --effort high --json'])
+    await assert.rejects(setBotModel(env, 'Dinesh', 'refuse-me', ''), /Invalid launch choice/)
+    // Refused before Orca is asked.
+    await assert.rejects(setBotModel(env, 'Dinesh', '', ''), /choose a model or an effort/)
+    await assert.rejects(setBotModel(env, 'Dinesh', '--bot', ''), /starts with a letter/)
+    await assert.rejects(setBotModel(env, 'Dinesh', 'opus', 'huge'), /not one of/)
+    await assert.rejects(setBotModel(env, 'Monica', 'opus', ''), /no bot named Monica/)
+    assert.equal(calls().length, 3)
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }

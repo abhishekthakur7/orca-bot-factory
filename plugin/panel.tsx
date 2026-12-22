@@ -209,6 +209,7 @@ function Bots() {
   const v = read(view)
   const bots = v?.bots ?? []
   const missing = bots.filter((b) => !b.home)
+  const lead = bots.find((b) => b.coordinator)
   const noSoul = bots.filter((b) => b.home && b.soul !== 'factory')
   return (
     <Step n={4} title="The bot team" state={!missing.length && !noSoul.length && bots.length ? 'done' : 'todo'}>
@@ -217,12 +218,13 @@ function Bots() {
         maxHeight="md"
         columns={[
           { key: 'name', label: 'Bot', width: 'sm' },
-          { key: 'role', label: 'Role' },
+          { key: 'role', label: 'Job' },
           { key: 'state', label: 'State', width: 'sm' },
           { key: 'stations', label: 'Stations' }
         ]}
-        rows={bots.map((b) => ({ key: b.name, cells: { name: b.name, role: b.role, state: soulWord(b), stations: b.stations.join(', ') || '-' } }))}
+        rows={bots.map((b) => ({ key: b.name, cells: { name: b.coordinator ? `${b.name} (coordinator)` : b.name, role: [b.role, b.job].filter(Boolean).join(': '), state: soulWord(b), stations: b.stations.join(', ') || '-' } }))}
       />
+      {lead ? <Text size="sm">{`You only need to talk to ${lead.name}, the coordinator, who gets the work to the other bots. Open any other bot's chat to check its work or ask for a change.`}</Text> : null}
       {missing.length ? (
         <Stack gap="xs">
           <Text size="sm">

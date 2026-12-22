@@ -78,7 +78,7 @@ so you create them once.
 
 | Bot | Role | Folder in this repo |
 |---|---|---|
-| Monica | Navigator: talks with you, shapes issues | `bots/monicai` |
+| Monica | Navigator and **coordinator**: the bot you talk to; shapes issues and gets work to the others | `bots/monicai` |
 | Richard | Architect | `bots/richard` |
 | Gavin | Design lead | `bots/gavin` |
 | Erlich | Designer | `bots/erlich` |

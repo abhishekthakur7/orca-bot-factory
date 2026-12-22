@@ -4,7 +4,7 @@ import { defineCheck } from 'orca/testing'
 
 const team = ['Monica', 'Richard', 'Gavin', 'Erlich', 'Dinesh', 'Gilfoyle', 'Big Head', 'Laurie', 'Jared']
 const bots = team.map((name, i) => ({
-  name, folder: name.toLowerCase(), role: name, purpose: 'p', home: i % 3 ? `/h/${name}` : null,
+  name, folder: name.toLowerCase(), role: name, purpose: 'p', job: 'What this bot does.', coordinator: i === 0, home: i % 3 ? `/h/${name}` : null, id: i % 3 ? name.toLowerCase() : null, agent: i % 3 ? 'claude' : null,
   soul: (i % 3 ? (i % 2 ? 'factory' : 'other') : 'none') as 'factory' | 'other' | 'none', stations: i === 4 ? ['build-opus', 'build-sonnet'] : []
 }))
 const checks = [

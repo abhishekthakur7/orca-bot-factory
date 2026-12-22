@@ -54,7 +54,7 @@
   .stat span { font-size: 11.5px; color: var(--mu); }
 
   /* the board: one row per bot, one column per stage */
-  .board { display: grid; grid-template-columns: 188px repeat(var(--n), minmax(170px, 1fr)); gap: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--pn); min-width: 1040px; }
+  .board { display: grid; grid-template-columns: 250px repeat(var(--n), minmax(170px, 1fr)); gap: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--pn); min-width: 1040px; }
   .hd { padding: 9px 12px; font-size: 11.5px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.06em; color: var(--mu); border-bottom: 1px solid var(--line); background: var(--pn2); display: flex; align-items: center; gap: 7px; }
   .hd i { width: 8px; height: 8px; border-radius: 2px; background: var(--c); }
   .hd small { margin-left: auto; font-weight: 500; letter-spacing: 0; text-transform: none; }
@@ -64,6 +64,9 @@
   .who b { display: block; font-size: 13.5px; }
   .who .role { font-size: 11.5px; color: var(--mu); line-height: 1.3; }
   .who .st { margin-top: 4px; }
+  .who .job { font-size: 11.5px; color: var(--tx2); line-height: 1.35; margin-top: 3px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
+  .lead { margin: 0 0 12px; color: var(--tx2); }
+  .lead b { color: var(--tx); }
   .cell { padding: 8px; border-bottom: 1px solid var(--line); border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; min-height: 64px; }
   .row-idle .who, .row-idle .cell { background: color-mix(in srgb, var(--bg) 35%, transparent); }
   .row-idle .who b { color: var(--tx2); }
@@ -180,7 +183,7 @@
 <div class="savebar" id="savebar"></div>
 <aside class="drawer" id="drawer"></aside>
 <script>
-  // Bot Factory's Team view. Talks only to this plugin's worker: repos.list, team.get, team.save, team.focus.
+  // Bot Factory's Team view. Talks only to this plugin's worker: repos.list, team.get, team.save, team.focus, bot.models, bot.setModel.
   // The board is an editor: bots (rows), columns (the workflow's stages) and stations (tiles) are changed in a draft here,
   // then Save shows the change to factory/stations.tsv and factory/team.json, writes both, and hands the table to the
   // running scheduler, which uses it from its next tick.
@@ -208,7 +211,7 @@
 
   // view: what the worker read. d: the draft being edited. base: the draft as read, to tell what changed.
   // panel: the drawer ({ kind: 'station', i } | { kind: 'bot', i } | { kind: 'col', i } | { kind: 'review', result }).
-  const S = { repos: [], repo: '', view: null, err: '', toast: null, focus: '', d: null, base: '', panel: null, drag: null }
+  const S = { repos: [], repo: '', view: null, err: '', toast: null, focus: '', d: null, base: '', panel: null, drag: null, chat: {}, chatSet: {} }
   const botKey = (s) => String(s || '').replace(/\(.*\)/, '').toLowerCase().replace(/[^a-z0-9]/g, '')
   const same = (a, b) => botKey(a) !== '' && botKey(a) === botKey(b)
   const clone = (x) => JSON.parse(JSON.stringify(x))
@@ -232,6 +235,8 @@
     if (!keepToast) S.toast = null
     try {
       S.view = await call('team.get', repo ? { repo } : {}, 60000)
+      S.chat = {}
+      S.chatSet = await call('bot.models', null, 15000).catch(() => ({}))
       if (S.view) { S.repo = S.view.repo.path; S.d = fromView(S.view); S.base = JSON.stringify(S.d) }
     } catch (e) {
       S.err = errText(e)
@@ -295,6 +300,13 @@
     return c.map(chip).join('<span class="ar">→</span>') + (r.effort && r.effort !== '-' ? `<span class="eff">${esc(r.effort)}</span>` : '')
   }
   function state(name) { return S.view.bots.find((b) => b.name.toLowerCase() === String(name).toLowerCase()) }
+  // The bot the owner talks to, by its soul's folder: a rename in the draft keeps the mark.
+  const isLead = (b) => S.view.bots.some((x) => x.coordinator && x.folder === b.folder)
+  const jobOf = (b) => { const t = b.purpose.trim().replace(/^[^:.]{1,40}:\s*/, ''); return t.charAt(0).toUpperCase() + t.slice(1) }
+  function leadLine() {
+    const b = S.d.board.bots.find(isLead)
+    return b ? `<p class="lead">You only need to talk to <b>${esc(b.name)}</b>, the coordinator, who gets the work to the other bots. Open any other bot's chat to check its work or ask for a change.</p>` : ''
+  }
   function soulPill(name) {
     const b = state(name)
     if (!b || !b.home) return '<span class="pill bad" title="Create a bot with this exact name in Orca (the setup panel, step 4)"><i></i>not in Orca</span>'
@@ -344,7 +356,7 @@
     const rows = order.map(([b, bi]) => {
       const mine = rowsOf(b.name)
       const cls = (mine.length ? '' : ' row-idle') + (S.focus && same(S.focus, b.name) ? ' focus' : '')
-      return `<div class="who${cls}" data-act="bot" data-i="${bi}" data-bot="${esc(b.name)}" title="${esc(b.purpose)}">${face(b.name)}<div style="min-width:0"><b>${esc(b.name || '(new bot)')}</b><div class="role">${esc(b.role)}${mine.length ? '' : ' · no station'}</div><div class="st">${b.name ? soulPill(b.name) : ''}</div></div></div>` +
+      return `<div class="who${cls}" data-act="bot" data-i="${bi}" data-bot="${esc(b.name)}" title="${esc(b.purpose)}">${face(b.name)}<div style="min-width:0"><b>${esc(b.name || '(new bot)')}</b><div class="role">${esc(b.role)}${mine.length ? '' : ' · no station'}</div>${b.purpose.trim() ? `<div class="job">${esc(jobOf(b))}</div>` : ''}<div class="st">${isLead(b) ? '<span class="pill ok" title="The bot you talk to"><i></i>coordinator</span> ' : ''}${b.name ? soulPill(b.name) : ''}</div></div></div>` +
         cols.map((c) => `<div class="cell${cls}" data-bot="${esc(b.name)}" data-col="${esc(c.id)}">${mine.filter(([r]) => columnOf(r) === c.id).map(([, i]) => tile(i, bad)).join('')}<button class="plus" data-act="addSt" data-bot="${esc(b.name)}" data-col="${esc(c.id)}">+ station</button></div>`).join('') + '<div class="cell"></div>'
     })
     const orphans = S.d.rows.map((r, i) => [r, i]).filter(([r]) => !names.includes(String(r.bot).toLowerCase()))
@@ -352,7 +364,7 @@
       rows.push(`<div class="who"><span class="ini">?</span><div><b>Not in the team</b><div class="role">give these stations a bot of the team, or add the bot</div></div></div>` +
         cols.map((c) => `<div class="cell">${orphans.filter(([r]) => columnOf(r) === c.id).map(([, i]) => tile(i, bad)).join('')}</div>`).join('') + '<div class="cell"></div>')
     rows.push(`<div class="who add" data-act="addBot">+ Add a bot</div>` + cols.map(() => '<div class="cell"></div>').join('') + '<div class="cell"></div>')
-    return `<div class="board" style="--n:${cols.length + 1};grid-template-columns:188px repeat(${cols.length}, minmax(170px, 1fr)) 92px">${head}${rows.join('')}</div>`
+    return `<div class="board" style="--n:${cols.length + 1};grid-template-columns:250px repeat(${cols.length}, minmax(170px, 1fr)) 92px">${head}${rows.join('')}</div>`
   }
 
   // Each scheduled station's firings over one day (every-few-minutes stations draw as a band over their hours).
@@ -451,7 +463,7 @@
       <div class="stat"><b>${inOrca}/${S.d.board.bots.length}</b><span>bots in Orca</span></div>
       <div class="stat"><b>${S.d.board.columns.length}</b><span>columns</span></div>
     </div>
-    <div class="agentbar" title="${esc(AGENT_HINT)}">Default agent for every bot ${agentSeg(defaultAgentOf(rows), 'allAgent')}${defaultAgentOf(rows) === 'mixed' ? ' <span>some bots start on another agent; each bot\'s drawer shows its own</span>' : ''}</div>${board()}${dayStrip()}${limits(v)}`
+    <div class="agentbar" title="${esc(AGENT_HINT)}">Default agent for every bot ${agentSeg(defaultAgentOf(rows), 'allAgent')}${defaultAgentOf(rows) === 'mixed' ? ' <span>some bots start on another agent; each bot\'s drawer shows its own</span>' : ''}</div>${leadLine()}${board()}${dayStrip()}${limits(v)}`
     $('main').innerHTML = html
     if (!keepDrawer) drawer()
     saveBar()
@@ -561,6 +573,41 @@
       </div>
       <footer><button class="btn" data-act="dup">Duplicate</button><button class="btn danger" data-act="rmSt">Remove station</button><span class="sp"></span><button class="btn pri" data-act="close">Done</button></footer>`
   }
+  // The model the bot's own chats use, set in Orca at once (not part of the draft). Stations name their own model.
+  const chatOf = (id) => S.chat[id] || (S.chat[id] = { model: '', effort: '', busy: false, msg: '', bad: false })
+  function chatField(b, st) {
+    const label = 'Chat model in Orca'
+    if (!st || !st.home || !st.id) return field(label, '<div class="ro">Create the bot in Orca first (the setup panel, step 4).</div>')
+    const c = chatOf(st.id), last = S.chatSet[st.id], agent = AGENTN[st.agent] || st.agent || 'its agent'
+    // Model ids to offer: only those this bot's agent can run, its own stations' first.
+    const mine = (r) => r.bot.toLowerCase() === b.name.toLowerCase()
+    const ids = [...new Set([...S.d.rows].sort((x, y) => mine(y) - mine(x)).flatMap((r) => chainOf(r.chain)).filter((l) => l.label !== 'script' && agentOf(l.label) === st.agent).map((l) => l.model))]
+    if (st.agent === 'claude') for (const t of TIERS) if (!ids.includes(t)) ids.push(t)
+    return field(label, `<div class="two"><input type="text" id="b-chat-model" value="${esc(c.model)}" spellcheck="false" placeholder="model id (empty: keep)">
+        <select id="b-chat-effort"><option value="">effort: keep</option>${S.view.efforts.map((x) => `<option ${x === c.effort ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
+      <div class="presets">${ids.map((m) => `<button class="btn sm" data-act="chatPick" data-v="${esc(m)}">${esc(m)}</button>`).join('')}</div>
+      <div style="margin-top:8px"><button class="btn" data-act="chatSet" ${c.busy ? 'disabled' : ''}>${c.busy ? 'Setting…' : 'Set in Orca now'}</button></div>
+      ${c.msg ? `<div class="${c.bad ? 'probs' : 'done'}" style="margin-top:6px">${esc(c.msg)}</div>` : ''}`,
+      `Used when you chat with ${esc(b.name)}; its stations keep the models set on them. ${last ? `Last set here: <span class="mono">${esc([last.model || 'default model', last.effort].filter(Boolean).join(' · '))}</span> (${esc(new Date(last.at).toLocaleString())}); a later change made in Orca does not show here.` : 'Orca does not tell plugins the current value.'} Runs on ${esc(agent)}: to change the agent, use the picker in the bot's Home Chat.`)
+  }
+  async function setChatModel(b, st) {
+    const c = chatOf(st.id)
+    if (c.busy) return
+    if (!c.model.trim() && !c.effort) { c.msg = 'Choose a model or an effort first.'; c.bad = true; return drawer() }
+    c.busy = true; c.msg = ''
+    drawer()
+    try {
+      const r = await call('bot.setModel', { name: st.name, model: c.model.trim(), effort: c.effort }, 45000)
+      S.chatSet[r.id] = r
+      Object.assign(c, { model: '', effort: '', bad: false, msg: `${st.name} now uses ${r.model || 'the default model'}${r.effort ? ` (effort ${r.effort})` : ''}. Open chats that use its defaults switch on their next turn.` })
+    } catch (e) {
+      c.bad = true
+      c.msg = errText(e)
+    }
+    c.busy = false
+    // The user may have moved to another drawer, or be typing in it, while Orca answered.
+    if (S.panel && S.panel.kind === 'bot' && state(S.d.board.bots[S.panel.i].name) === st) drawer()
+  }
   function botDrawer(bi) {
     const b = S.d.board.bots[bi]
     const n = S.d.rows.filter((r) => r.bot.toLowerCase() === b.name.toLowerCase()).length
@@ -573,6 +620,7 @@
         ${field('Purpose', `<textarea id="b-purpose">${esc(b.purpose)}</textarea>`, 'What the bot is for; the setup panel uses it when it offers to create the bot in Orca.')}
         ${field('Folder', txt('b-folder', b.folder, 'class="mono"'), 'bots/&lt;folder&gt; in the plugin holds its SOUL.md and avatar, when there is one.')}
         ${field('Default agent', agentSeg(defaultAgentOf(mineRows), 'botAgent'), mineRows.length ? `Applies to this bot's ${mineRows.length} model station${mineRows.length === 1 ? '' : 's'}${defaultAgentOf(mineRows) === 'mixed' ? ' (some start on another agent now)' : ''}: each station runs that agent first, on the same model. Save to apply it to the bot.` : 'This bot has no model station yet.')}
+        ${chatField(b, st)}
         <div class="two"><button class="btn" data-act="botUp" ${bi ? '' : 'disabled'}>Move up</button><button class="btn" data-act="botDown" ${bi < S.d.board.bots.length - 1 ? '' : 'disabled'}>Move down</button></div>
       </div>
       <footer><button class="btn danger" data-act="rmBot">${n ? `Remove bot and its ${n} station${n === 1 ? '' : 's'}` : 'Remove bot'}</button><span class="sp"></span><button class="btn pri" data-act="close">Done</button></footer>`
@@ -717,6 +765,9 @@
     if (p && p.kind === 'bot') {
       const b = S.d.board.bots[p.i]
       const bots = S.d.board.bots
+      const st = state(b.name)
+      if (a === 'chatPick' && st) { chatOf(st.id).model = el.dataset.v; return drawer() }
+      if (a === 'chatSet' && st) return setChatModel(b, st)
       if (a === 'botUp' && p.i > 0) { [bots[p.i - 1], bots[p.i]] = [bots[p.i], bots[p.i - 1]]; p.i--; return render() }
       if (a === 'botAgent') { for (const x of S.d.rows) if (x.bot.toLowerCase() === b.name.toLowerCase()) setDefaultAgent(x, el.dataset.v); return render() }
       if (a === 'botDown' && p.i < bots.length - 1) { [bots[p.i + 1], bots[p.i]] = [bots[p.i], bots[p.i + 1]]; p.i++; return render() }
@@ -796,6 +847,7 @@
       else if (t.id === 'b-role') b.role = t.value
       else if (t.id === 'b-purpose') b.purpose = t.value
       else if (t.id === 'b-folder') b.folder = t.value
+      else if (t.id === 'b-chat-model' || t.id === 'b-chat-effort') { const st = state(b.name); if (st) chatOf(st.id)[t.id === 'b-chat-model' ? 'model' : 'effort'] = t.value; return }
       else return
     } else if (p.kind === 'col') {
       const c = S.d.board.columns[p.i]

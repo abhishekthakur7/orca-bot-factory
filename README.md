@@ -12,6 +12,29 @@ The [Bot Metrics](https://github.com/ngoclinh93qt/orca-bot-metrics) plugin draws
 
 <img src="docs/images/canvas.jpg" alt="Bot canvas of the factory building Puff" width="100%">
 
+## Who you talk to
+
+You only need to talk to **Monica, the coordinator**. Tell Monica what you want in Orca. Monica questions it, writes
+the design, brings in the design bots or the architect when it needs them, and sends you the design to approve. Once
+you say yes, the issue is `ready` and the scheduler starts each next bot by itself: build, check, ship, release.
+
+You can still look in on anyone. Open a bot's own chat to ask what it did or to ask for a change. The bot
+passes a product change to Monica, who shapes it into an issue, so it gets the same design, your yes and the same check.
+
+| Bot | Job |
+|---|---|
+| **Monica** (coordinator) | Navigator: turns your ideas into designs and issues, sorts new issues, reports what is stuck |
+| Richard | Architect: decides how a change fits the system, checks codebase health |
+| Gavin | Design lead: briefs and critiques designs |
+| Erlich | Designer: builds the design options and picks one |
+| Dinesh | Builder: turns a ready issue into a tested PR |
+| Gilfoyle | Checker: checks each PR once, audits security weekly |
+| Big Head | QA: tries the built app like a user (idle in the lean flow) |
+| Laurie | Ship, release and operations: merges, releases, handles incidents, improves the factory |
+| Jared | Marketing liaison: turns shipped work into updates, and feedback into ideas |
+
+The **Team** panel shows the same: each bot's job beside its name, and which one is the coordinator.
+
 ## What is here
 
 The repo has an **engine** shared by every line of work, and **lines**, each a process for one kind of work.
@@ -34,7 +57,7 @@ The repo has an **engine** shared by every line of work, and **lines**, each a p
   section per station), `stations.tsv`, `config.sh`, role notes, and the bookkeeping scripts (claim, gate,
   verdict, ship, release, milestones/ETA and the stuck report...). Scripts keep the books, agents do the thinking.
   `CHANGELOG.md` and `changelog/` say why each rule exists. A marketing line is planned.
-- `bots/<name>/SOUL.md`: who each bot is (Monica navigator, Dinesh builder, Gilfoyle checker and security,
+- `bots/<name>/SOUL.md`: who each bot is (Monica navigator and coordinator, Dinesh builder, Gilfoyle checker and security,
   Big Head QA, Laurie ship, release and operations, Richard architect, Erlich and Gavin design, Jared liaison).
   `bots/claude-settings.json`: a lean `.claude/settings.json` for each Claude bot (fewer plugins, tools and MCP
   servers loaded into every call; see [docs/INSTALL.md](docs/INSTALL.md), step 4).
@@ -97,8 +120,12 @@ Everything on the board can be changed, then saved at once:
   one default; a choice already in `stations.tsv` is shown as it is, and an update of the factory keeps that table), for one station (its drawer), one bot (the bot's drawer: all its
   stations) or every bot (above the board). Between Claude Code and OMP the model keeps its tier (`opus:opus` ⇄
   `omp:anthropic/claude-opus-5-5`); the other models stay as fallbacks, so switching back undoes it.
+- **Chat model**: the bot's drawer also sets the model and effort Orca uses when you chat with that bot
+  (`orca bot set`). It applies at once, without **Review & save**, and is separate from its stations, which keep the
+  models set on them. Orca has no command that reads the current value, so the drawer shows what was last set there.
+  To change the agent a bot chats on (Claude Code, Codex…), use the picker in its Home Chat.
 
-Nothing is written until **Review & save**: it runs the same checks as step 3 (each bot in the team, model labels the
+Nothing else is written until **Review & save**: it runs the same checks as step 3 (each bot in the team, model labels the
 factory knows, 5-field schedules, prechecks in `factory/bin`, unique keys), shows the line-by-line change to
 `factory/stations.tsv` and `factory/team.json` (the team, the columns and which column a station sits in), and is
 refused if either file changed since you opened it. **Save and apply now** writes both files and hands the table to

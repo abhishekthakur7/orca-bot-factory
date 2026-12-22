@@ -7,12 +7,13 @@ import * as path from 'node:path'
 import type { OrcaWorkerApi } from 'orca/worker'
 import {
   applySouls, botPrompt, botStates, changeStation, checks, defaultEnv, EDITABLE, lines, live, openPanel, readFactoryFile, repoInfo,
-  saveTeam, setPaused, startJob, stateDir, takeFocus, teamNames, teamView, writeFactoryFile, type Editable, type Env, type Job, type JobKind
+  saveTeam, setBotModel, setPaused, startJob, stateDir, takeFocus, teamNames, teamView, writeFactoryFile, type ChatModel, type Editable, type Env, type Job, type JobKind
 } from './core'
 import { listNeeds, messages, needsOf, readBoard, type RepoNeeds } from './notify'
 
 const KINDS: JobKind[] = ['install', 'tests', 'github', 'golive']
 const LAST_REPO = 'lastRepo'
+const BOT_MODELS = 'botModels'
 /** Storage: repository state folder -> keys of the items told and still waiting. */
 const TOLD = 'told'
 const FIRST_LOOK_MS = 15_000
@@ -190,6 +191,24 @@ export function activateWith(orca: OrcaWorkerApi, env: Env): void {
       place: Object.fromEntries(Object.entries(b.place && typeof b.place === 'object' ? (b.place as Record<string, unknown>) : {}).slice(0, 500).map(([k, v]) => [k.slice(0, 80), short(v, 40)]))
     }
     return saveTeam(env, repo, { rows: cleanRows, board: cleanBoard, hash, boardHash }, Boolean(apply))
+  })
+
+  const botModels = async () => {
+    const v = await orca.storage.get(BOT_MODELS)
+    return (v && typeof v === 'object' ? v : {}) as Record<string, ChatModel>
+  }
+  orca.panels.handle('bot.models', botModels)
+
+  orca.panels.handle('bot.setModel', async ({ name, model, effort }) => {
+    if (typeof name !== 'string' || !name || typeof model !== 'string' || typeof effort !== 'string') throw bad('name a bot, a model and an effort')
+    const { id, ...set } = await setBotModel(env, name, model, effort)
+    // Orca has the change already: failing to remember it here must not read as a failed change.
+    try {
+      await orca.storage.set(BOT_MODELS, { ...(await botModels()), [id]: set })
+    } catch (e) {
+      orca.log(`could not remember the model of ${name}: ${e instanceof Error ? e.message : String(e)}`)
+    }
+    return { id, ...set }
   })
 
   orca.panels.handle('team.focus', async () => {

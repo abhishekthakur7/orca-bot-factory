@@ -8,7 +8,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  boardProblems, COLORS, columnOf, configValues, DEFAULT_COLUMNS, EFFORTS, editStation, hashText, lineDiff, MODEL_LABELS, parseStations, rowProblems, SAFETY_KEYS,
+  boardProblems, COLORS, columnOf, configValues, DEFAULT_COLUMNS, EFFORTS, editStation, hashText, jobOf, lineDiff, MODEL_LABELS, parseStations, rowProblems, SAFETY_KEYS,
   slug, STAGES, textDiff, writeTable, type Board, type Column, type DiffLine, type RowEdit, type Stage, type Station, type StationEdit
 } from './team'
 
@@ -185,13 +185,21 @@ export function writeFactoryFile(repo: string, name: Editable, text: string, bot
 
 // ---------- the bot team ----------
 
-export type TeamBot = { name: string; folder: string; role: string; purpose: string }
+export type TeamBot = { name: string; folder: string; role: string; purpose: string; coordinator?: boolean }
 export type BotState = TeamBot & {
   /** Its folder in ~/.orca/bots, when Orca has it. */
   home: string | null
+  /** Its id in Orca. */
+  id: string | null
+  /** The agent it runs on in Orca (`claude`, `codex`, `omp`…), when Orca has it. */
+  agent: string | null
   soul: 'factory' | 'other' | 'none'
   /** Station keys in this repo's table that run on it. */
   stations: string[]
+  /** The bot the owner talks to. Follows the soul (the folder), so it holds for a renamed bot and an older team.json. */
+  coordinator: boolean
+  /** What it does, in a sentence. */
+  job: string
 }
 
 export function team(env: Env): TeamBot[] {
@@ -220,8 +228,45 @@ export function orcaBots(env: Env): Map<string, string> {
   return out
 }
 
+/** Id and agent from a bot folder's bot.json. */
+function botFile(home: string): { id: string | null; agent: string | null } | null {
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(home, 'bot.json'), 'utf8'))
+    return { id: typeof j.id === 'string' ? j.id : null, agent: typeof j.agent === 'string' ? j.agent : null }
+  } catch {
+    return null
+  }
+}
+
+/** The model and effort a bot's chats use, as Orca confirmed them. */
+export type ChatModel = { model: string | null; effort: string | null; at: number }
+
+/** Sets the model and/or effort an existing bot uses for its chats (`orca bot set`); an empty one keeps its value.
+ *  Stations are not touched: each run names its own model. Orca cannot change the bot's agent this way. */
+export async function setBotModel(env: Env, name: string, model: string, effort: string): Promise<ChatModel & { id: string }> {
+  const invalid = (m: string) => Object.assign(new Error(m), { code: 'invalid_params' })
+  const m = model.trim()
+  if (!m && !effort) throw invalid('choose a model or an effort')
+  if (m && !/^[A-Za-z0-9][^\s]{0,199}$/.test(m)) throw invalid('a model id has no spaces and starts with a letter or digit')
+  if (effort && !(EFFORTS as readonly string[]).includes(effort)) throw invalid(`effort "${effort}" is not one of ${EFFORTS.join(', ')}`)
+  const home = orcaBots(env).get(name.toLowerCase())
+  const id = home ? botFile(home)?.id : null
+  if (!id) throw invalid(`Orca has no bot named ${name}`)
+  const r = await run(env.orca, ['bot', 'set', '--bot', id, ...(m ? ['--model', m] : []), ...(effort ? ['--effort', effort] : []), '--json'], undefined, 30_000)
+  let j: { ok?: boolean; error?: { message?: string }; result?: { bot?: { launch?: { model?: string; options?: { effort?: string } } } } } | null = null
+  try {
+    j = JSON.parse(r.out)
+  } catch {
+    /* an older CLI, or Orca not reachable */
+  }
+  if (r.code || !j?.ok) throw Object.assign(new Error(j?.error?.message ?? (r.out.split('\n')[0].slice(0, 200) || 'orca bot set did not work')), { code: 'failed' })
+  const launch = j.result?.bot?.launch
+  return { id, model: launch?.model ?? (m || null), effort: launch?.options?.effort ?? (effort || null), at: Date.now() }
+}
+
 export function botStates(env: Env, repo?: string, bots: TeamBot[] = team(env)): BotState[] {
   const have = orcaBots(env)
+  const lead = team(env).find((b) => b.coordinator)?.folder
   const table = repo ? readFactoryFile(repo, 'stations.tsv') ?? '' : ''
   const byBot = new Map<string, string[]>()
   for (const l of table.split('\n')) {
@@ -233,7 +278,11 @@ export function botStates(env: Env, repo?: string, bots: TeamBot[] = team(env)):
     const home = have.get(b.name.toLowerCase()) ?? null
     const mine = read(path.join(env.src, 'bots', b.folder, 'SOUL.md'))
     const theirs = home ? read(path.join(home, 'SOUL.md')) : null
-    return { ...b, home, soul: theirs === null ? 'none' : theirs === mine ? 'factory' : 'other', stations: byBot.get(b.name.toLowerCase()) ?? [] }
+    const file = home ? botFile(home) : null
+    return {
+      ...b, home, id: file?.id ?? null, agent: file?.agent ?? null, soul: theirs === null ? 'none' : theirs === mine ? 'factory' : 'other',
+      stations: byBot.get(b.name.toLowerCase()) ?? [], coordinator: b.folder === lead, job: jobOf(b)
+    }
   })
 }
 
