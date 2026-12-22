@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "bot-factory",
   "name": "Bot Factory: AI Agent Team",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Set up and run a team of AI coding agents that build, review, test and ship your app from GitHub issues. One panel installs the factory into a repository, brings the nine bots up and starts the scheduler; the Team panel shows every station by stage and lets you edit bots, columns and stations.",
   "license": "MIT",
   "repository": "https://github.com/ngoclinh93qt/orca-bot-factory",
@@ -11,7 +11,7 @@
     "alt": "Bot Factory: nine bots pick up GitHub issues and build, review, test and ship an app, with the pipeline stages and a canvas of their work."
   },
   "engines": {
-    "orca": ">=1.4.246"
+    "orca": ">=1.4.248"
   },
   "execution": "trusted-worker",
   "pluginApi": 1,
@@ -32,10 +32,17 @@
         "entry": "plugin/team.html",
         "ui": "html"
       }
+    ],
+    "commands": [
+      { "id": "bot-factory.needs-you", "title": "Bot Factory: What needs me" }
+    ],
+    "statusBarItems": [
+      { "id": "needs-you", "text": "Bot Factory", "icon": "bell", "tooltip": "What waits for you in the factory", "command": "bot-factory.needs-you" }
     ]
   },
   "capabilities": [
     { "kind": "storage:own" },
+    { "kind": "notifications:show" },
     { "kind": "workspace:read" }
   ]
 }

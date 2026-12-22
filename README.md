@@ -107,6 +107,13 @@ the running scheduler: Nhịp runs `factory/` from `origin/<base>`, so the saved
 same table the copy is dropped; if main's table moves on first, main wins and the copy is dropped. Commit `factory/`
 and merge it to keep the change. Bot Metrics' canvas opens this panel, on one bot when you click its name.
 
+The plugin also tells you when something waits for you, with its panels closed. Every 10 minutes it reads each project's
+`.git/factory/board.json` and shows a notification for a `ready` issue that no lane can claim without your `design:ok`
+(or a size label), and for stuck work: parked, too many send-backs, `needs-human` for a day, or no progress in its
+stage. Each item is told once, and again only if it was cleared and came back. The status bar shows how many items wait;
+press it for the list. The board is as fresh as the factory's stuck check (hourly from 8:40 to 23:40), and one older
+than a day is ignored.
+
 ```sh
 orca plugin install ngoclinh93qt/orca-bot-factory      # then again with --approve <fingerprint>
 orca plugin open ngoclinh93qt.bot-factory --panel bot-factory
