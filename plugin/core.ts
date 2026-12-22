@@ -8,7 +8,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  boardProblems, COLORS, columnOf, configValues, DEFAULT_COLUMNS, EFFORTS, editStation, hashText, lineDiff, MODEL_LABELS, parseStations, rowProblems, SAFETY_KEYS,
+  boardProblems, COLORS, columnOf, configValues, DEFAULT_COLUMNS, EFFORTS, editStation, hashText, jobOf, lineDiff, MODEL_LABELS, parseStations, rowProblems, SAFETY_KEYS,
   slug, STAGES, textDiff, writeTable, type Board, type Column, type DiffLine, type RowEdit, type Stage, type Station, type StationEdit
 } from './team'
 
@@ -185,13 +185,17 @@ export function writeFactoryFile(repo: string, name: Editable, text: string, bot
 
 // ---------- the bot team ----------
 
-export type TeamBot = { name: string; folder: string; role: string; purpose: string }
+export type TeamBot = { name: string; folder: string; role: string; purpose: string; coordinator?: boolean }
 export type BotState = TeamBot & {
   /** Its folder in ~/.orca/bots, when Orca has it. */
   home: string | null
   soul: 'factory' | 'other' | 'none'
   /** Station keys in this repo's table that run on it. */
   stations: string[]
+  /** The bot the owner talks to. Follows the soul (the folder), so it holds for a renamed bot and an older team.json. */
+  coordinator: boolean
+  /** What it does, in a sentence. */
+  job: string
 }
 
 export function team(env: Env): TeamBot[] {
@@ -222,6 +226,7 @@ export function orcaBots(env: Env): Map<string, string> {
 
 export function botStates(env: Env, repo?: string, bots: TeamBot[] = team(env)): BotState[] {
   const have = orcaBots(env)
+  const lead = team(env).find((b) => b.coordinator)?.folder
   const table = repo ? readFactoryFile(repo, 'stations.tsv') ?? '' : ''
   const byBot = new Map<string, string[]>()
   for (const l of table.split('\n')) {
@@ -233,7 +238,7 @@ export function botStates(env: Env, repo?: string, bots: TeamBot[] = team(env)):
     const home = have.get(b.name.toLowerCase()) ?? null
     const mine = read(path.join(env.src, 'bots', b.folder, 'SOUL.md'))
     const theirs = home ? read(path.join(home, 'SOUL.md')) : null
-    return { ...b, home, soul: theirs === null ? 'none' : theirs === mine ? 'factory' : 'other', stations: byBot.get(b.name.toLowerCase()) ?? [] }
+    return { ...b, home, soul: theirs === null ? 'none' : theirs === mine ? 'factory' : 'other', stations: byBot.get(b.name.toLowerCase()) ?? [], coordinator: b.folder === lead, job: jobOf(b) }
   })
 }
 
