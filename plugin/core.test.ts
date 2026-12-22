@@ -66,6 +66,10 @@ test('finds the team in Orca, prompts for the missing bots and writes their soul
     assert.equal(by.Laurie.soul, 'factory')
     assert.equal(by.Monica.home, null)
     assert.ok(by.Dinesh.stations.includes('build-opus'))
+    assert.deepEqual(s.filter((b) => b.coordinator).map((b) => b.name), ['Monica'])
+    assert.match(by.Dinesh.job, /^Turns a ready issue into/)
+    // A renamed coordinator (or a team.json from before the mark) is still the coordinator: its folder says so.
+    assert.equal(botStates(env, repo, [{ name: 'Mona', folder: 'monicai', role: '', purpose: 'Plans.' }])[0].coordinator, true)
 
     const prompt = botPrompt(env)
     assert.equal(prompt.split('\n').filter((l) => l.includes(' bot create --offer ')).length, 7)
@@ -192,6 +196,7 @@ test('edits the whole board: bots, columns and stations, saved together and hand
     assert.ok(after.startsWith(before.split('\n')[0] + '\n'), 'comments stay')
     const tj = JSON.parse(fs.readFileSync(path.join(repo, 'factory', 'team.json'), 'utf8'))
     assert.deepEqual(tj.place, { 'launch-post': 'growth' })
+    assert.deepEqual(Object.keys(tj.bots[0]), ['name', 'folder', 'role', 'purpose'])
     assert.equal(tj.columns[3].name, 'Release')
     assert.ok(tj.bots.some((b: { name: string }) => b.name === 'Erin'))
 

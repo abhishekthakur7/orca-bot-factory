@@ -54,7 +54,7 @@
   .stat span { font-size: 11.5px; color: var(--mu); }
 
   /* the board: one row per bot, one column per stage */
-  .board { display: grid; grid-template-columns: 188px repeat(var(--n), minmax(170px, 1fr)); gap: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--pn); min-width: 1040px; }
+  .board { display: grid; grid-template-columns: 250px repeat(var(--n), minmax(170px, 1fr)); gap: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--pn); min-width: 1040px; }
   .hd { padding: 9px 12px; font-size: 11.5px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.06em; color: var(--mu); border-bottom: 1px solid var(--line); background: var(--pn2); display: flex; align-items: center; gap: 7px; }
   .hd i { width: 8px; height: 8px; border-radius: 2px; background: var(--c); }
   .hd small { margin-left: auto; font-weight: 500; letter-spacing: 0; text-transform: none; }
@@ -64,6 +64,9 @@
   .who b { display: block; font-size: 13.5px; }
   .who .role { font-size: 11.5px; color: var(--mu); line-height: 1.3; }
   .who .st { margin-top: 4px; }
+  .who .job { font-size: 11.5px; color: var(--tx2); line-height: 1.35; margin-top: 3px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
+  .lead { margin: 0 0 12px; color: var(--tx2); }
+  .lead b { color: var(--tx); }
   .cell { padding: 8px; border-bottom: 1px solid var(--line); border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; min-height: 64px; }
   .row-idle .who, .row-idle .cell { background: color-mix(in srgb, var(--bg) 35%, transparent); }
   .row-idle .who b { color: var(--tx2); }
@@ -295,6 +298,13 @@
     return c.map(chip).join('<span class="ar">→</span>') + (r.effort && r.effort !== '-' ? `<span class="eff">${esc(r.effort)}</span>` : '')
   }
   function state(name) { return S.view.bots.find((b) => b.name.toLowerCase() === String(name).toLowerCase()) }
+  // The bot the owner talks to, by its soul's folder: a rename in the draft keeps the mark.
+  const isLead = (b) => S.view.bots.some((x) => x.coordinator && x.folder === b.folder)
+  const jobOf = (b) => { const t = b.purpose.trim().replace(/^[^:.]{1,40}:\s*/, ''); return t.charAt(0).toUpperCase() + t.slice(1) }
+  function leadLine() {
+    const b = S.d.board.bots.find(isLead)
+    return b ? `<p class="lead">You only need to talk to <b>${esc(b.name)}</b>, the coordinator, who gets the work to the other bots. Open any other bot's chat to check its work or ask for a change.</p>` : ''
+  }
   function soulPill(name) {
     const b = state(name)
     if (!b || !b.home) return '<span class="pill bad" title="Create a bot with this exact name in Orca (the setup panel, step 4)"><i></i>not in Orca</span>'
@@ -344,7 +354,7 @@
     const rows = order.map(([b, bi]) => {
       const mine = rowsOf(b.name)
       const cls = (mine.length ? '' : ' row-idle') + (S.focus && same(S.focus, b.name) ? ' focus' : '')
-      return `<div class="who${cls}" data-act="bot" data-i="${bi}" data-bot="${esc(b.name)}" title="${esc(b.purpose)}">${face(b.name)}<div style="min-width:0"><b>${esc(b.name || '(new bot)')}</b><div class="role">${esc(b.role)}${mine.length ? '' : ' · no station'}</div><div class="st">${b.name ? soulPill(b.name) : ''}</div></div></div>` +
+      return `<div class="who${cls}" data-act="bot" data-i="${bi}" data-bot="${esc(b.name)}" title="${esc(b.purpose)}">${face(b.name)}<div style="min-width:0"><b>${esc(b.name || '(new bot)')}</b><div class="role">${esc(b.role)}${mine.length ? '' : ' · no station'}</div>${b.purpose.trim() ? `<div class="job">${esc(jobOf(b))}</div>` : ''}<div class="st">${isLead(b) ? '<span class="pill ok" title="The bot you talk to"><i></i>coordinator</span> ' : ''}${b.name ? soulPill(b.name) : ''}</div></div></div>` +
         cols.map((c) => `<div class="cell${cls}" data-bot="${esc(b.name)}" data-col="${esc(c.id)}">${mine.filter(([r]) => columnOf(r) === c.id).map(([, i]) => tile(i, bad)).join('')}<button class="plus" data-act="addSt" data-bot="${esc(b.name)}" data-col="${esc(c.id)}">+ station</button></div>`).join('') + '<div class="cell"></div>'
     })
     const orphans = S.d.rows.map((r, i) => [r, i]).filter(([r]) => !names.includes(String(r.bot).toLowerCase()))
@@ -352,7 +362,7 @@
       rows.push(`<div class="who"><span class="ini">?</span><div><b>Not in the team</b><div class="role">give these stations a bot of the team, or add the bot</div></div></div>` +
         cols.map((c) => `<div class="cell">${orphans.filter(([r]) => columnOf(r) === c.id).map(([, i]) => tile(i, bad)).join('')}</div>`).join('') + '<div class="cell"></div>')
     rows.push(`<div class="who add" data-act="addBot">+ Add a bot</div>` + cols.map(() => '<div class="cell"></div>').join('') + '<div class="cell"></div>')
-    return `<div class="board" style="--n:${cols.length + 1};grid-template-columns:188px repeat(${cols.length}, minmax(170px, 1fr)) 92px">${head}${rows.join('')}</div>`
+    return `<div class="board" style="--n:${cols.length + 1};grid-template-columns:250px repeat(${cols.length}, minmax(170px, 1fr)) 92px">${head}${rows.join('')}</div>`
   }
 
   // Each scheduled station's firings over one day (every-few-minutes stations draw as a band over their hours).
@@ -451,7 +461,7 @@
       <div class="stat"><b>${inOrca}/${S.d.board.bots.length}</b><span>bots in Orca</span></div>
       <div class="stat"><b>${S.d.board.columns.length}</b><span>columns</span></div>
     </div>
-    <div class="agentbar" title="${esc(AGENT_HINT)}">Default agent for every bot ${agentSeg(defaultAgentOf(rows), 'allAgent')}${defaultAgentOf(rows) === 'mixed' ? ' <span>some bots start on another agent; each bot\'s drawer shows its own</span>' : ''}</div>${board()}${dayStrip()}${limits(v)}`
+    <div class="agentbar" title="${esc(AGENT_HINT)}">Default agent for every bot ${agentSeg(defaultAgentOf(rows), 'allAgent')}${defaultAgentOf(rows) === 'mixed' ? ' <span>some bots start on another agent; each bot\'s drawer shows its own</span>' : ''}</div>${leadLine()}${board()}${dayStrip()}${limits(v)}`
     $('main').innerHTML = html
     if (!keepDrawer) drawer()
     saveBar()

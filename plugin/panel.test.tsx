@@ -3,7 +3,7 @@ import { assert, mockHost, mount, test } from 'orca/testing'
 import * as panel from './panel'
 
 const bots = ['Monica', 'Dinesh'].map((name, i) => ({
-  name, folder: name.toLowerCase(), role: i ? 'Builder' : 'Navigator', purpose: 'p', home: i ? '/h/dinesh' : null, soul: (i ? 'other' : 'none') as 'other' | 'none', stations: i ? ['build-opus'] : []
+  name, folder: name.toLowerCase(), role: i ? 'Builder' : 'Navigator', purpose: 'p', job: i ? 'Builds things.' : 'Shapes ideas.', coordinator: !i, home: i ? '/h/dinesh' : null, soul: (i ? 'other' : 'none') as 'other' | 'none', stations: i ? ['build-opus'] : []
 }))
 
 test('walks the steps for an installed, unpushed repo', async () => {
@@ -28,6 +28,7 @@ test('walks the steps for an installed, unpushed repo', async () => {
   const s = view.summary().join('\n')
   for (const t of ['1. This machine', '2. Install into the repository', '3. Configure and test', '4. The bot team', '5. GitHub labels and board', '6. Go live'])
     assert.ok(s.includes(t), `${t} missing from:\n${s}`)
+  assert.ok(view.find({ text: /only need to talk to Monica, the coordinator/ }))
   assert.equal(view.valueOf({ label: 'config.sh contents' }), 'FACTORY_TZ="UTC"\n')
   await view.press({ text: 'Show the prompt' })
   assert.ok(view.find({ text: /bot create --offer/ }))

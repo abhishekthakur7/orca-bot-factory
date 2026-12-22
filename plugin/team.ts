@@ -178,6 +178,11 @@ export function configValues(text: string, keys: readonly string[]): { key: stri
 /** A column of the Team board (a stage of the workflow). `id` stays when the column is renamed. */
 export type Column = { id: string; name: string; note: string; color: string }
 export type BoardBot = { name: string; folder: string; role: string; purpose: string }
+/** What a bot does, for beside its name: its purpose without a leading `Builder:` that only repeats the role. */
+export function jobOf(b: Pick<BoardBot, 'role' | 'purpose'>): string {
+  const t = b.purpose.trim().replace(/^[^:.]{1,40}:\s*/, '')
+  return t.charAt(0).toUpperCase() + t.slice(1)
+}
 /** factory/team.json: the team of this repository, the board's columns and which column each station sits in. */
 export type Board = { bots: BoardBot[]; columns: Column[]; place: Record<string, string> }
 

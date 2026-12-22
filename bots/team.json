@@ -4,7 +4,8 @@
       "name": "Monica",
       "folder": "monicai",
       "role": "Navigator",
-      "purpose": "Navigator: questions every idea until the real problem is clear, shapes approved issues, decides scope. Never codes."
+      "purpose": "Coordinator: turns your ideas into designs and issues, and gets the work to the other bots. Never codes.",
+      "coordinator": true
     },
     {
       "name": "Richard",
