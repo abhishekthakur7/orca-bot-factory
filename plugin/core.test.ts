@@ -3,7 +3,7 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { assert, test } from 'orca/testing'
 import {
-  applyLive, applySouls, botPrompt, botStates, changeStation, FOCUS_FILE, live, liveTable, openPanel, readFactoryFile, repoInfo, saveTeam, setPaused, startJob,
+  applyLive, applySouls, botPrompt, botStates, changeStation, FOCUS_FILE, live, liveTable, openPanel, readFactoryFile, repoInfo, saveTeam, setBotModel, setPaused, startJob,
   stateDir, stationProblems, takeFocus, teamView, writeFactoryFile, type Env, type Job
 } from './core'
 import { git, makeMachine, SRC } from './fixture'
@@ -242,6 +242,28 @@ test('takes a "show this bot" ask once, and opens the Team panel through the orc
     assert.deepEqual(await openPanel(env, 'team'), { opened: true, detail: 'ngoclinh93qt.bot-factory' })
     assert.equal(fs.readFileSync(path.join(root, 'opened.log'), 'utf8').trim(), 'plugin open ngoclinh93qt.bot-factory --panel team --json')
     assert.equal((await openPanel(env, 'nope')).opened, false)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('sets the model a bot chats on through the orca CLI, by id', async () => {
+  const { env, root } = makeMachine()
+  const calls = () => fs.readFileSync(path.join(root, 'botset.log'), 'utf8').trim().split('\n')
+  try {
+    assert.equal(botStates(env).find((b) => b.name === 'Dinesh')!.agent, 'claude')
+    assert.equal(botStates(env).find((b) => b.name === 'Monica')!.agent, null)
+    const r = await setBotModel(env, 'DINESH', ' opus ', '')
+    assert.deepEqual([r.id, r.model, r.effort], ['dinesh', 'opus', 'high'])
+    await setBotModel(env, 'Dinesh', '', 'high')
+    assert.deepEqual(calls(), ['bot set --bot dinesh --model opus --json', 'bot set --bot dinesh --effort high --json'])
+    await assert.rejects(setBotModel(env, 'Dinesh', 'refuse-me', ''), /Invalid launch choice/)
+    // Refused before Orca is asked.
+    await assert.rejects(setBotModel(env, 'Dinesh', '', ''), /choose a model or an effort/)
+    await assert.rejects(setBotModel(env, 'Dinesh', '--bot', ''), /starts with a letter/)
+    await assert.rejects(setBotModel(env, 'Dinesh', 'opus', 'huge'), /not one of/)
+    await assert.rejects(setBotModel(env, 'Monica', 'opus', ''), /no bot named Monica/)
+    assert.equal(calls().length, 3)
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }

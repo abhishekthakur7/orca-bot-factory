@@ -3,7 +3,7 @@ import { assert, mockHost, mount, test } from 'orca/testing'
 import * as panel from './panel'
 
 const bots = ['Monica', 'Dinesh'].map((name, i) => ({
-  name, folder: name.toLowerCase(), role: i ? 'Builder' : 'Navigator', purpose: 'p', job: i ? 'Builds things.' : 'Shapes ideas.', coordinator: !i, home: i ? '/h/dinesh' : null, soul: (i ? 'other' : 'none') as 'other' | 'none', stations: i ? ['build-opus'] : []
+  name, folder: name.toLowerCase(), role: i ? 'Builder' : 'Navigator', purpose: 'p', job: i ? 'Builds things.' : 'Shapes ideas.', coordinator: !i, home: i ? '/h/dinesh' : null, id: i ? 'dinesh' : null, agent: i ? 'claude' : null, soul: (i ? 'other' : 'none') as 'other' | 'none', stations: i ? ['build-opus'] : []
 }))
 
 test('walks the steps for an installed, unpushed repo', async () => {

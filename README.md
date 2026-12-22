@@ -120,8 +120,12 @@ Everything on the board can be changed, then saved at once:
   one default; a choice already in `stations.tsv` is shown as it is, and an update of the factory keeps that table), for one station (its drawer), one bot (the bot's drawer: all its
   stations) or every bot (above the board). Between Claude Code and OMP the model keeps its tier (`opus:opus` ⇄
   `omp:anthropic/claude-opus-5-5`); the other models stay as fallbacks, so switching back undoes it.
+- **Chat model**: the bot's drawer also sets the model and effort Orca uses when you chat with that bot
+  (`orca bot set`). It applies at once, without **Review & save**, and is separate from its stations, which keep the
+  models set on them. Orca has no command that reads the current value, so the drawer shows what was last set there.
+  To change the agent a bot chats on (Claude Code, Codex…), use the picker in its Home Chat.
 
-Nothing is written until **Review & save**: it runs the same checks as step 3 (each bot in the team, model labels the
+Nothing else is written until **Review & save**: it runs the same checks as step 3 (each bot in the team, model labels the
 factory knows, 5-field schedules, prechecks in `factory/bin`, unique keys), shows the line-by-line change to
 `factory/stations.tsv` and `factory/team.json` (the team, the columns and which column a station sits in), and is
 refused if either file changed since you opened it. **Save and apply now** writes both files and hands the table to
