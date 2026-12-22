@@ -107,6 +107,8 @@ the running scheduler: Nhịp runs `factory/` from `origin/<base>`, so the saved
 same table the copy is dropped; if main's table moves on first, main wins and the copy is dropped. Commit `factory/`
 and merge it to keep the change. Bot Metrics' canvas opens this panel, on one bot when you click its name.
 
+<img src="docs/images/team.jpg" alt="The Team panel: a row per bot, its stations under each stage with their schedule and model chain, and the day's schedule below" width="100%">
+
 The plugin also tells you when something waits for you, with its panels closed. Every 10 minutes it reads each project's
 `.git/factory/board.json` and shows a notification for a `ready` issue that no lane can claim without your `design:ok`
 (or a size label), and for stuck work: parked, too many send-backs, `needs-human` for a day, or no progress in its
