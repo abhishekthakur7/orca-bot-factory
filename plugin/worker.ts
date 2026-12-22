@@ -1,15 +1,23 @@
 // The Bot Factory worker: answers the panel by running this repository's own install script, the
 // factory's scripts and the orca CLI on this machine (see plugin/core.ts). It sends nothing anywhere
 // itself; the scripts it starts talk to GitHub through gh, as they do when you run them by hand.
+// It also watches each repository's board file and shows a notification when something new waits for the owner.
+// Orca keeps this worker running with the panels closed because the manifest has a status bar item.
+import * as path from 'node:path'
 import type { OrcaWorkerApi } from 'orca/worker'
 import {
   applySouls, botPrompt, botStates, changeStation, checks, defaultEnv, EDITABLE, lines, live, openPanel, readFactoryFile, repoInfo,
-  saveTeam, setBotModel, setPaused, startJob, takeFocus, teamNames, teamView, writeFactoryFile, type ChatModel, type Editable, type Env, type Job, type JobKind
+  saveTeam, setBotModel, setPaused, startJob, stateDir, takeFocus, teamNames, teamView, writeFactoryFile, type ChatModel, type Editable, type Env, type Job, type JobKind
 } from './core'
+import { listNeeds, messages, needsOf, readBoard, type RepoNeeds } from './notify'
 
 const KINDS: JobKind[] = ['install', 'tests', 'github', 'golive']
 const LAST_REPO = 'lastRepo'
 const BOT_MODELS = 'botModels'
+/** Storage: repository state folder -> keys of the items told and still waiting. */
+const TOLD = 'told'
+const FIRST_LOOK_MS = 15_000
+const LOOK_MS = 10 * 60_000
 const bad = (message: string) => Object.assign(new Error(message), { code: 'invalid_params' })
 
 export function activateWith(orca: OrcaWorkerApi, env: Env): void {
@@ -40,6 +48,53 @@ export function activateWith(orca: OrcaWorkerApi, env: Env): void {
   const remember = async (repo: string) => {
     if ((await orca.storage.get(LAST_REPO)) !== repo) await orca.storage.set(LAST_REPO, repo)
   }
+  /** Repositories on this machine, with the last one chosen in a panel. */
+  const knownRepos = async (): Promise<string[]> => {
+    const list = (await localRepos()).map((r) => r.path)
+    const last = await orca.storage.get(LAST_REPO)
+    if (typeof last === 'string' && last && !list.includes(last)) list.push(last)
+    return list
+  }
+
+  // ---------- what waits for the owner ----------
+
+  /** One entry per repository whose board can be read; two checkouts of one repository share a board. */
+  const readNeeds = async (): Promise<RepoNeeds[]> => {
+    const out: RepoNeeds[] = []
+    for (const repo of await knownRepos()) {
+      const state = await stateDir(repo)
+      if (!state || out.some((r) => r.state === state)) continue
+      const needs = needsOf(readBoard(state), Date.now())
+      if (needs) out.push({ repo, state, needs })
+    }
+    return out
+  }
+
+  /** Tells each item once; one that stops waiting is forgotten, so it is told again if it comes back. */
+  const look = async (): Promise<RepoNeeds[]> => {
+    const all = await readNeeds()
+    const stored = await orca.storage.get(TOLD)
+    const told: Record<string, string[]> = stored && typeof stored === 'object' && !Array.isArray(stored) ? { ...(stored as Record<string, string[]>) } : {}
+    for (const { repo, state, needs } of all) {
+      const before = Array.isArray(told[state]) ? told[state] : []
+      const now = needs.map((n) => n.key)
+      if (now.length === before.length && now.every((k) => before.includes(k))) continue
+      // Noted before it is shown: a notification lost to an error stays in the status bar, a repeated one nags.
+      told[state] = now
+      await orca.storage.set(TOLD, told)
+      for (const m of messages(path.basename(repo), needs.filter((n) => !before.includes(n.key)))) await orca.host.call('notifications.show', m)
+    }
+    const count = all.reduce((n, r) => n + r.needs.length, 0)
+    await orca.host.call('statusBar.update', { id: 'needs-you', visible: count > 0, text: `${count} need${count === 1 ? 's' : ''} you`, tone: 'warning', tooltip: 'Bot Factory: issues waiting for design:ok and stuck work' })
+    return all
+  }
+  let looking: Promise<RepoNeeds[]> | null = null
+  const lookOnce = () => (looking ??= look().finally(() => (looking = null)))
+  const watch = () => void lookOnce().catch((e) => orca.log(`looking for what needs you failed: ${e instanceof Error ? e.message : String(e)}`))
+
+  orca.commands.register('bot-factory.needs-you', async () => listNeeds(await lookOnce()))
+  setTimeout(watch, FIRST_LOOK_MS).unref()
+  setInterval(watch, LOOK_MS).unref()
 
   orca.panels.handle('repos.list', async () => ({ repos: await localRepos() }))
 
@@ -157,10 +212,7 @@ export function activateWith(orca: OrcaWorkerApi, env: Env): void {
   })
 
   orca.panels.handle('team.focus', async () => {
-    const list = (await localRepos()).map((r) => r.path)
-    const last = await orca.storage.get(LAST_REPO)
-    if (typeof last === 'string' && last && !list.includes(last)) list.push(last)
-    const f = await takeFocus(list)
+    const f = await takeFocus(await knownRepos())
     if (f) await remember(f.repo)
     return f
   })
