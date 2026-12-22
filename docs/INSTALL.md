@@ -188,6 +188,12 @@ runs the station's own work check, and starts a run on the first model in the ch
 limit. When there is no work, no model runs, so an idle factory costs nothing. Run the script again
 after you edit `stations.tsv`.
 
+It also creates **Watch: <repo> Nhịp switched off** (every 30 minutes, 8:00 to 22:00). If Nhịp's own
+automation is switched off or deleted, nothing inside the factory can say so; the watch tells you once in
+Laurie's chat, after two looks in a row. It uses no model tokens while Nhịp is on. Its script is
+`factory/bin/nhip-watch.sh`; the copy that runs is in `~/.orca/factory-watch/<repo>/`, and running
+`setup-bots.sh` again after an update refreshes it.
+
 ## 8. Give it work
 
 Talk to **Monica** in Orca about what you want. She asks what it is for, writes a design for each
@@ -221,7 +227,7 @@ make.
 
 | To… | Do |
 |---|---|
-| Pause everything | `touch "$(git rev-parse --git-common-dir)/factory/nhip/paused"`, or turn Nhịp off in Orca |
+| Pause everything | `touch "$(git rev-parse --git-common-dir)/factory/nhip/paused"`, or turn Nhịp off in Orca (the watch reminds you once) |
 | Resume | remove that `paused` file |
 | See what ran | `$(git rev-parse --git-common-dir)/factory/runs.jsonl` ([bot run log standard](../engine/spec/README.md)), or Bot Metrics |
 | See script errors | `$(git rev-parse --git-common-dir)/factory/logs/errors.log` |

@@ -3,7 +3,7 @@
 # Stations, schedules, models and prechecks live in factory/stations.tsv. Safe to rerun. Two modes (FACTORY_SCHEDULER, config.sh):
 #   nhip (default): one automation "<project> · Nhịp" on Laurie whose precheck dispatches each station run (#118): $STATE/bin/nhip.sh,
 #                    installed here from origin/main, moves <checkout>-wt/factory-live to origin/main and runs its tick.sh (#255);
-#                    removes old station automations named in the table.
+#                    removes old station automations named in the table. Also one "Watch: <project> Nhịp switched off" (nhip-watch.sh).
 #   stations (the way back, `FACTORY_SCHEDULER=stations factory/bin/setup-bots.sh`): disables and removes Nhịp, removes one-off runs not yet run,
 #                    clears leases, then recreates one automation per station (with model fallbacks through factory/bin/lane.sh).
 . "$(dirname "$0")/lib.sh"
@@ -62,9 +62,24 @@ if [ "$MODE" = nhip ]; then
 			--results-to chat --trigger "*/5 * * * *" --timezone "$TZ_" "${pc[@]}" --enabled --prompt "$prompt" --json >/dev/null &&
 			echo "created $name"
 	fi
+	# The watch: Nhịp cannot report that its own automation was switched off, so a second one looks from outside (nhip-watch.sh).
+	W="$HOME/.orca/factory-watch/$P"; name="Watch: $P Nhịp switched off"; id="$(id_of "$name")"
+	mkdir -p "$W" && cp "$FACTORY_DIR/bin/nhip-watch.sh" "$W/nhip-watch.sh.tmp" && mv "$W/nhip-watch.sh.tmp" "$W/nhip-watch.sh" ||
+		die "could not install $W/nhip-watch.sh"
+	prompt="Nhịp watch ($P). Read $W/nhip.state (first_seen, last_run, alarmed) and \`orca automations list --json\`; find the automation named exactly \"$P · Nhịp\". If it is disabled or missing, send the owner one short message in ${FACTORY_CHAT_LANGUAGE:-English}: which one is off or missing, last_run, and first_seen (say it is only an upper bound, not the moment it was switched off), and how to fix it: turn it on again in Orca, or run factory/bin/setup-bots.sh if it is missing. If \`orca automations list\` fails or is unreadable, say instead that the watch could not read Orca, so Nhịp's state is unknown. If Nhịp is enabled, reply NO_REPLY. Change nothing and do not re-enable anything."
+	pc=(--precheck "NHIP_NAME=\"$P · Nhịp\" WATCH_DIR=\"$W\" ORCA=\"$ORCA\" bash \"$W/nhip-watch.sh\"" --precheck-timeout 60 --missed-run-grace-minutes 10)
+	if [ -n "$id" ]; then
+		"$ORCA" automations edit "$id" --prompt "$prompt" --agent claude --model sonnet --effort low --trigger "*/30 8-22 * * *" \
+			--timezone "$TZ_" "${pc[@]}" --json >/dev/null && echo "updated $name"
+	else
+		"$ORCA" automations create --bot Laurie --name "$name" --agent claude --model sonnet --effort low --runs-in new \
+			--results-to chat --trigger "*/30 8-22 * * *" --timezone "$TZ_" "${pc[@]}" --enabled --prompt "$prompt" --json >/dev/null &&
+			echo "created $name"
+	fi
 	exit 0
 fi
 
+rm_auto "Watch: $P Nhịp switched off" # it would alarm once Nhịp is gone
 # stations: disable and remove Nhịp → remove one-off runs "<project> · <station> · dd/mm HH:MM" not yet run → clear leases → recreate each station.
 id="$(id_of "$P · Nhịp")"
 [ -z "$id" ] || { "$ORCA" automations edit "$id" --disabled --json >/dev/null; rm_auto "$P · Nhịp"; }
