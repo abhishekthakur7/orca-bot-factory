@@ -8,7 +8,7 @@ Character and craft principles are in the bot's SOUL.md (`~/.orca/bots/`), share
 - Design system: `design/` and `docs/design/`; brand: `marketing/`.
 - Puff is a transparent always-on-top window; only the area around the body takes the mouse, the rest must click through. Every design must keep this.
 - **Every design is a Claude Design artifact** (Artifact tool, `quickstart` intent `design`, the Design type). The artifact link must be in the issue; without it the design is not done.
-- Puff's design system: Puff Design System https://claude.ai/artifact/K6dsVEr5rHMBQDgufjtbNC (approved by the owner 2026-11-28). Every design installs it on the canvas.
+- Your project's design system (put its link here). Every design installs it on the canvas.
 - Artboards at real size: Puff and its bubble sit on a macOS desktop background, not a full-screen web page.
 - Side files (exported images, prototypes) go in `$STATE/design/<issue>/` when needed; the artifact stays the master.
 - **Artifacts:** when the design closes, add the chosen artifact link: `"$STATE/bin/artifact.sh" add --kind design --issue <n> --title "<what it is>" <link>` (PLAYBOOK §Artifacts).
