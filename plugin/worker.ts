@@ -6,21 +6,25 @@
 import * as path from 'node:path'
 import type { OrcaWorkerApi } from 'orca/worker'
 import {
-  applySouls, botPrompt, botStates, changeStation, checks, defaultEnv, EDITABLE, lines, live, openPanel, readFactoryFile, repoInfo,
-  saveTeam, setBotModel, setPaused, startJob, stateDir, takeFocus, teamNames, teamView, writeFactoryFile, type ChatModel, type Editable, type Env, type Job, type JobKind
+  applySouls, botPrompt, botStates, changeStation, checks, defaultEnv, EDITABLE, lines, live, openPanel, pluginVersion, readFactoryFile, repoInfo,
+  saveTeam, setBotModel, setPaused, startJob, stateDir, takeFocus, teamNames, teamView, updateReady, writeFactoryFile, type ChatModel, type Editable, type Env, type Job, type JobKind
 } from './core'
 import { listNeeds, messages, needsOf, readBoard, type RepoNeeds } from './notify'
 
-const KINDS: JobKind[] = ['install', 'tests', 'github', 'golive']
+const KINDS: JobKind[] = ['install', 'update', 'tests', 'github', 'golive']
 const LAST_REPO = 'lastRepo'
 const BOT_MODELS = 'botModels'
 /** Storage: repository state folder -> keys of the items told and still waiting. */
 const TOLD = 'told'
+/** Storage: repository state folders whose factory follows the plugin's version. Off until the owner turns it on. */
+const AUTO = 'autoUpdate'
+/** Storage: repository state folder -> the plugin version already offered or tried there. */
+const OFFERED = 'offered'
 const FIRST_LOOK_MS = 15_000
 const LOOK_MS = 10 * 60_000
 const bad = (message: string) => Object.assign(new Error(message), { code: 'invalid_params' })
 
-export function activateWith(orca: OrcaWorkerApi, env: Env): void {
+export function activateWith(orca: OrcaWorkerApi, env: Env, firstLookMs = FIRST_LOOK_MS): void {
   const jobs = new Map<string, Job>()
   const running = (repo: string) => [...jobs.values()].find((j) => j.repo === repo && !j.done)
   const repoArg = async (repo: unknown) => {
@@ -88,12 +92,59 @@ export function activateWith(orca: OrcaWorkerApi, env: Env): void {
     await orca.host.call('statusBar.update', { id: 'needs-you', visible: count > 0, text: `${count} need${count === 1 ? 's' : ''} you`, tone: 'warning', tooltip: 'Bot Factory: issues waiting for design:ok and stuck work' })
     return all
   }
+  const autoRepos = async (): Promise<string[]> => {
+    const v = await orca.storage.get(AUTO)
+    return Array.isArray(v) ? (v as string[]) : []
+  }
+  const begin = (repo: string, kind: JobKind, line?: string, onDone?: (j: Job) => void): Job => {
+    const job = startJob(env, kind, repo, (j) => {
+      jobs.set(j.id, j)
+      orca.panels.post('job.changed', j)
+      if (j.done) onDone?.(j)
+    }, line)
+    jobs.set(job.id, job)
+    return job
+  }
+  const say = (title: string, body: string) =>
+    void orca.host.call('notifications.show', { title, body }).catch((e) => orca.log(`notification failed: ${e instanceof Error ? e.message : String(e)}`))
+
+  /** After the plugin itself was updated: a repository that follows it gets its factory updated, any other is told once. */
+  const follow = async (): Promise<void> => {
+    const version = pluginVersion(env)
+    const auto = await autoRepos()
+    const seen = new Set<string>()
+    for (const repo of await knownRepos()) {
+      const state = await stateDir(repo)
+      if (!state || seen.has(state)) continue
+      seen.add(state)
+      const v = await orca.storage.get(OFFERED)
+      const offered = v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, string>) : {}
+      const mark = `${version}${auto.includes(state) ? ' auto' : ''}`
+      if (offered[state] === mark || running(repo) || !updateReady(await repoInfo(repo), version)) continue
+      // Noted before it starts: an update that fails is told, not tried again every ten minutes.
+      await orca.storage.set(OFFERED, { ...offered, [state]: mark })
+      const name = path.basename(repo)
+      if (!auto.includes(state)) say(`${name}: factory ${version} is ready`, 'Open Bot Factory and press Update to run it.')
+      else
+        begin(repo, 'update', undefined, (j) => {
+          if (j.code === 0) say(`${name}: factory updated to ${version}`, 'Runs use it within 5 minutes.')
+          else if (j.code === 3) say(`${name}: factory ${version} waits in a pull request`, 'The base branch did not take the push. Merge the pull request to run it.')
+          else say(`${name}: factory ${version} was not installed`, j.out.trim().split('\n').at(-1)?.slice(0, 200) ?? '')
+        })
+    }
+  }
+
   let looking: Promise<RepoNeeds[]> | null = null
   const lookOnce = () => (looking ??= look().finally(() => (looking = null)))
-  const watch = () => void lookOnce().catch((e) => orca.log(`looking for what needs you failed: ${e instanceof Error ? e.message : String(e)}`))
+  let following: Promise<void> | null = null
+  const followOnce = () => (following ??= follow().finally(() => (following = null)))
+  const watch = () => {
+    void lookOnce().catch((e) => orca.log(`looking for what needs you failed: ${e instanceof Error ? e.message : String(e)}`))
+    void followOnce().catch((e) => orca.log(`looking for a factory update failed: ${e instanceof Error ? e.message : String(e)}`))
+  }
 
   orca.commands.register('bot-factory.needs-you', async () => listNeeds(await lookOnce()))
-  setTimeout(watch, FIRST_LOOK_MS).unref()
+  setTimeout(watch, firstLookMs).unref()
   setInterval(watch, LOOK_MS).unref()
 
   orca.panels.handle('repos.list', async () => ({ repos: await localRepos() }))
@@ -101,13 +152,26 @@ export function activateWith(orca: OrcaWorkerApi, env: Env): void {
   orca.panels.handle('overview.get', async ({ repo }) => {
     const info = repo ? await repoInfo(repo) : null
     if (info?.ok) await remember(repo)
+    const version = pluginVersion(env)
+    const state = info?.ok ? await stateDir(repo) : null
     return {
+      update: { version, ready: Boolean(info && updateReady(info, version)), auto: Boolean(state && (await autoRepos()).includes(state)) },
       repo: info,
       lines: lines(env),
       bots: botStates(env, info?.installed ? repo : undefined),
       live: info?.installed ? await live(env, repo) : null,
       jobs: [...jobs.values()].filter((j) => j.repo === repo).slice(-6)
     }
+  })
+
+  orca.panels.handle('update.auto', async ({ repo, on }) => {
+    const info = await repoArg(repo)
+    if (on && !info.installed?.managed) throw bad('this repository has no factory installed by Bot Factory')
+    const state = (await stateDir(repo))!
+    const rest = (await autoRepos()).filter((s) => s !== state)
+    await orca.storage.set(AUTO, on ? [...rest, state] : rest)
+    if (on) void followOnce().catch((e) => orca.log(`looking for a factory update failed: ${e instanceof Error ? e.message : String(e)}`))
+    return { auto: Boolean(on) }
   })
 
   orca.panels.handle('checks.get', async () => ({ checks: await checks(env) }))
@@ -128,15 +192,11 @@ export function activateWith(orca: OrcaWorkerApi, env: Env): void {
     if (!KINDS.includes(kind)) throw bad('unknown job')
     if (running(repo)) throw Object.assign(new Error('another step is still running'), { code: 'conflict' })
     if (kind !== 'install' && !info.installed) throw bad('install the factory first')
+    if (kind === 'update' && info.running === null) throw bad('commit and push factory/ first')
     if (kind === 'install' && line && !lines(env).includes(line)) throw bad('unknown line')
     if (kind === 'install' && info.installed && !info.installed.managed) throw bad('this factory/ was not installed by Bot Factory; update it by hand')
     if (kind === 'golive' && (info.uncommitted || info.notPushed)) throw bad('commit and push factory/ first')
-    const job = startJob(env, kind, repo, (j) => {
-      jobs.set(j.id, j)
-      orca.panels.post('job.changed', j)
-    }, line)
-    jobs.set(job.id, job)
-    return job
+    return begin(repo, kind, line)
   })
 
   orca.panels.handle('bots.prompt', async () => ({ prompt: botPrompt(env) }))

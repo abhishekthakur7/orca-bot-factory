@@ -75,8 +75,10 @@ gh auth refresh -s project && factory/bin/setup-github.sh      # labels, board, 
 factory/bin/setup-bots.sh                                      # one scheduler, every 5 minutes
 ```
 
-Run `install.sh` again to update: scripts and tests are replaced, your `config.sh`, playbook and stations are
-kept (`--force` replaces everything except `config.sh`).
+To update a factory that is already pushed, run `~/orca-bot-factory/update.sh /path/to/your-repo` (or press **Update** in
+the panel): it makes one commit that touches only `factory/` on `origin/<base>`, and the bots use it within 5 minutes. When the
+branch does not take the push, it opens a pull request instead. Scripts and tests are replaced, and so are the playbook, roles
+and stations you have not edited; files you edited and `config.sh` are kept and named.
 
 Needs macOS, Orca with Claude Code (Codex optional), `gh`, `jq` and a script that builds and tests
 your project. **The step-by-step guide, including what to adapt from Puff to your project, is in
@@ -90,6 +92,8 @@ steps, for a repository Orca already knows.
 
 1. **This machine**: gh (signed in), jq, git, Python 3, the Orca CLI, Claude Code or Codex.
 2. **Install**: runs `install.sh` for the line you pick, and lists what the dev line still needs.
+   After an update of the plugin, a notification says the repository can follow: press **Update**, or turn on
+   **Update this repository by itself** and every later plugin update reaches the running bots with no step from you.
 3. **Configure and test**: edit `factory/config.sh` and `factory/stations.tsv` in place (the station
    table is checked before it is saved), then run every factory test.
 4. **The bot team**: which of the nine bots Orca has, and which still need their factory soul. Orca

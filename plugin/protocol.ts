@@ -9,6 +9,8 @@ export type Overview = {
   bots: BotState[]
   live: Live | null
   jobs: Job[]
+  /** This plugin's version, whether the repository runs an older one, and whether it updates by itself. */
+  update: { version: string; ready: boolean; auto: boolean }
 }
 
 declare module 'orca' {
@@ -20,7 +22,9 @@ declare module 'orca' {
     'checks.get': { output: { checks: Check[] } }
     'file.get': { input: { repo: string; name: Editable }; output: { text: string | null } }
     'file.save': { input: { repo: string; name: Editable; text: string }; output: { ok: boolean; problems: string[] } }
-    /** Starts install.sh, the tests, setup-github.sh or setup-bots.sh; progress comes as `job.changed`. */
+    /** Whether this repository's factory follows the plugin: an update of the plugin then updates it too. */
+    'update.auto': { input: { repo: string; on: boolean }; output: { auto: boolean } }
+    /** Starts install.sh, update.sh, the tests, setup-github.sh or setup-bots.sh; progress comes as `job.changed`. */
     'job.start': { input: { repo: string; kind: JobKind; line?: string }; output: Job }
     'bots.prompt': { output: { prompt: string } }
     'bots.applySouls': { output: { applied: string[]; skipped: string[] } }

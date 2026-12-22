@@ -60,6 +60,8 @@ export type RepoInfo = {
   base: string | null
   /** `managed` is false for a factory/ that install.sh did not write (the panel then never overwrites it). */
   installed: { engine: string; line: string; managed: boolean } | null
+  /** The factory version on origin/<base>, which is what runs: '' before 0.6.0, null when a managed factory/ is not there. */
+  running: string | null
   /** Files the dev line needs in the repo, missing ones listed. */
   missing: string[]
   /** factory/ has changes not committed, or is not on origin/<base> yet. */
@@ -68,7 +70,7 @@ export type RepoInfo = {
 }
 
 export async function repoInfo(repo: string): Promise<RepoInfo> {
-  const info: RepoInfo = { path: repo, ok: false, name: path.basename(repo), slug: null, base: null, installed: null, missing: [], uncommitted: false, notPushed: false }
+  const info: RepoInfo = { path: repo, ok: false, name: path.basename(repo), slug: null, base: null, installed: null, running: null, missing: [], uncommitted: false, notPushed: false }
   if (!repo || !path.isAbsolute(repo) || !fs.existsSync(repo)) return { ...info, problem: 'No such folder.' }
   const top = await run('git', ['-C', repo, 'rev-parse', '--show-toplevel'])
   if (top.code) return { ...info, problem: 'Not a git repository.' }
@@ -99,12 +101,34 @@ export async function repoInfo(repo: string): Promise<RepoInfo> {
       const onBase = await run('git', ['-C', repo, 'cat-file', '-e', `origin/${info.base}:factory/config.sh`])
       const diff = await run('git', ['-C', repo, 'diff', '--quiet', `origin/${info.base}`, 'HEAD', '--', 'factory'])
       info.notPushed = onBase.code !== 0 || diff.code !== 0
+      if (info.installed.managed) info.running = await runningVersion(repo, info.base)
     }
   }
   info.ok = Boolean(info.slug)
   if (!info.slug) info.problem = 'The repository needs a GitHub remote named origin.'
   return info
 }
+
+async function runningVersion(repo: string, base: string): Promise<string | null> {
+  const v = await run('git', ['-C', repo, 'show', `origin/${base}:factory/.factory-version`])
+  return v.code ? null : (/^version (\S+)$/m.exec(v.out)?.[1] ?? '')
+}
+
+/** This plugin's own version. */
+export function pluginVersion(env: Env): string {
+  return JSON.parse(read(path.join(env.src, 'orca-plugin.json')) ?? '{}').version ?? ''
+}
+
+/** Whether `have` (a version, '' for one from before versions were recorded) is older than `want`. */
+export function olderThan(have: string, want: string): boolean {
+  const n = (v: string) => v.split('.').map((x) => Number.parseInt(x, 10) || 0)
+  const [a, b] = [n(have), n(want)]
+  for (let i = 0; i < 3; i++) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) < (b[i] ?? 0)
+  return false
+}
+
+/** The repository runs a factory this plugin installed, in an older version than the plugin's. */
+export const updateReady = (info: RepoInfo, version: string) => info.ok && info.running !== null && olderThan(info.running, version)
 
 // ---------- what this machine has ----------
 
@@ -360,7 +384,7 @@ export async function setPaused(repo: string, paused: boolean): Promise<void> {
 
 // ---------- long commands, streamed ----------
 
-export type JobKind = 'install' | 'tests' | 'github' | 'golive'
+export type JobKind = 'install' | 'update' | 'tests' | 'github' | 'golive'
 export type Job = { id: string; kind: JobKind; repo: string; started: number; done: boolean; code: number | null; out: string }
 
 const MAX_OUT = 200_000
@@ -370,6 +394,8 @@ export function jobCommand(env: Env, kind: JobKind, repo: string, line = 'dev'):
   switch (kind) {
     case 'install':
       return ['bash', [path.join(env.src, 'install.sh'), '--line', line, repo], repo]
+    case 'update':
+      return ['bash', [path.join(env.src, 'update.sh'), repo], repo]
     case 'tests':
       return ['bash', ['-c', 'fail=0; for t in factory/tests/*-test.sh; do if bash "$t" >/tmp/bf-test.$$ 2>&1; then echo "ok   $(basename "$t")"; else echo "FAIL $(basename "$t")"; tail -8 /tmp/bf-test.$$ | sed "s/^/     /"; fail=1; fi; done; rm -f /tmp/bf-test.$$; exit $fail'], repo]
     case 'github':
