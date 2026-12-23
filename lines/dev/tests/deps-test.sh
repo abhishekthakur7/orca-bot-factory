@@ -25,7 +25,7 @@ state() { case "$1" in 11) echo OPEN ;; 12) echo 'HTTP 503' >&2; return 1 ;; 13)
 gh() {
 	case "$1 $2" in
 	"issue view") case "$*" in *"--json body"*) body "$3" ;; *"--json state"*) state "$3" ;; esac ;;
-	"issue list") printf '9\n3\n1\n' ;;
+	"issue list") echo '[1,3,9]' | jq -c 'map({number:., labels:[{name:"factory:ready"},{name:"design:ok"},{name:"size:small"}], milestone:null})' ;;
 	esac
 }
 check "K4 no dependency line" "" "$(deps_open 1)"
@@ -37,6 +37,6 @@ check "self-reference does not count" "" "$(deps_open 6)"
 rc=0; deps_open 7 >/dev/null 2>&1 || rc=$?; check "body unreadable → error" 1 "$rc"
 rc=0; deps_open 8 >/dev/null 2>&1 || rc=$?; check "state unreadable → error" 1 "$rc"
 check "merged PR counts as done" "" "$(deps_open 9)"
-check "ready_issues" "9 3 1" "$(ready_issues sonnet | tr '\n' ' ' | sed 's/ $//')"
+check "ready_issues" "1 3 9" "$(ready_issues sonnet | tr '\n' ' ' | sed 's/ $//')"
 [ "$fails" -eq 0 ] || { echo "$fails failed"; exit 1; }
 echo "all ok"
