@@ -24,9 +24,8 @@ keep_reason() { # dir → prints why it must stay, empty if it can go
 
 return_unused_claim() { # builder worktree: give back a claim this run left unused (#268), before the worktree can go
 	case "$(basename "$1")" in bot-builder-*) ;; *) return 0 ;; esac
-	bash "$(dirname "$0")/claim.sh" return "$1" || {
-		echo "$(date -u +%FT%TZ) bot-cleanup.sh: claim.sh return failed for $1" | { tee -a "$STATE_DIR/logs/errors.log" >&2 || true; }
-	}
+	[ -f "$(dirname "$0")/claim.sh" ] || return 0 # the dev line's script
+	bash "$(dirname "$0")/claim.sh" return "$1" || true # it reports and logs its own failure; cleanup goes on
 }
 
 clean_one() { # dir [sweep]

@@ -6,7 +6,7 @@
 . "$(dirname "$0")/lib.sh"
 
 claim_stamp_path() { # worktree claim file, outside the tree so it is never committed
-	local gd; gd="$(git rev-parse --absolute-git-dir 2>/dev/null)" || return 1
+	local gd; gd="$(git -C "$REPO_ROOT" rev-parse --absolute-git-dir 2>/dev/null)" || return 1
 	echo "$gd/factory-claim"
 }
 write_claim_stamp() { # assignment lines on stdin
@@ -18,14 +18,15 @@ reprint_claim() { # this worktree already claimed and has not used it: print the
 	f="$(claim_stamp_path)" || return 1
 	[ -s "$f" ] || return 1
 	ws="$(basename "$REPO_ROOT")"
-	MODE= ISSUE= PR=
-	# Stamp is KEY=value lines written by this script, never attacker-controlled shell.
-	# shellcheck disable=SC1090
-	. "$f"
-	if [ "${MODE:-}" = rework ]; then ref="pr#${PR:-}"; n="${PR:-}"
-	else ref="issue#${ISSUE:-}"; n="${ISSUE:-}"; fi
+	# Read as text, never sourced: BRANCH is a name from GitHub, and git allows $( ) in one.
+	if grep -qx MODE=rework "$f"; then n="$(sed -n 's/^PR=//p' "$f")"; ref="pr#$n"
+	else n="$(sed -n 's/^ISSUE=//p' "$f")"; ref="issue#$n"; fi
 	[ -n "$n" ] || return 1
-	labels="$(gh api "repos/$FACTORY_REPO/issues/$n/labels" --jq '.[].name')" || return 1
+	# Unreadable labels stop the take: going on could claim a second issue for this worktree.
+	labels="$(gh api "repos/$FACTORY_REPO/issues/$n/labels" --jq '.[].name')" || {
+		echo "factory: could not check this worktree's claim of $ref; run take again"
+		die "could not check this worktree's claim of $ref"
+	}
 	grep -qxF factory:building <<<"$labels" || return 1
 	[ -s "$RUNS" ] || return 1
 	[ "$(jq -Rnr --arg r "$ref" --arg w "$ws" '[inputs | fromjson? | objects] | map(select(.ref == $r)) | last | select(.ws == $w and (.result == "claimed" or .result == "claimed-rework")) | .ref' "$RUNS")" = "$ref" ] || return 1

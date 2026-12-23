@@ -45,7 +45,7 @@ gh() {
 			a="${4##*/}"; a="${a//%3A/:}"
 			jq --argjson n "$n" --arg l "$a" 'map(if .number==$n then .labels-=[$l] else . end)' "$FIX" >"$FIX.t" && mv "$FIX.t" "$FIX"
 		fi ;;
-	"api repos/"*) n="$(cut -d/ -f5 <<<"$2")"; jq -r --argjson n "$n" '.[]|select(.number==$n)|.labels[]' "$FIX" ;;
+	"api repos/"*) [ -z "${LABELS_DOWN:-}" ] || return 1; n="$(cut -d/ -f5 <<<"$2")"; jq -r --argjson n "$n" '.[]|select(.number==$n)|.labels[]' "$FIX" ;;
 	*) echo "fake gh: unknown '$*'" >&2; return 1 ;;
 	esac
 }
@@ -82,6 +82,16 @@ check "T3 retry take exit 0" 0 "$rc"
 check "T3 retry reprints ISSUE 3" 3 "$(sed -n 's/^ISSUE=//p' <<<"$out")"
 check "T3 retry did not claim the other ready issue" factory:ready "$(stage_of 5)"
 check "T3 only one issue building" 1 "$(jq '[.[]|select(.labels|index("factory:building"))]|length' "$FIX")"
+
+# T3b: the stamp is read as text: a branch name from GitHub is never run. Unreadable labels stop the take without a new claim.
+stamp="$(git -C "$w2" rev-parse --absolute-git-dir)/factory-claim"
+echo "BRANCH=x\$(touch $tmp/ran)" >>"$stamp"
+(cd "$w2" && factory/bin/claim.sh take opus >/dev/null 2>&1)
+check "T3b a branch name in the stamp is not run" no "$([ -e "$tmp/ran" ] && echo yes || echo no)"
+out="$(cd "$w2" && LABELS_DOWN=1 factory/bin/claim.sh take opus 2>/dev/null)"; rc=$?
+check "T3b unreadable labels exit 1" 1 "$rc"
+check "T3b unreadable labels print no claim" 0 "$(grep -c '^ISSUE=' <<<"$out")"
+check "T3b unreadable labels claim nothing else" factory:ready "$(stage_of 5)"
 
 # T4: take with no work prints the reason on stdout and exits non-zero (eval of a failed claim used to exit 0).
 # Upstream's example config keeps FACTORY_WIP_OPUS=2, so two building issues fill the lane.
