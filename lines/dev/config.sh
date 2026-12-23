@@ -29,6 +29,7 @@ FACTORY_DISK_WS_IDLE_HOURS="${FACTORY_DISK_WS_IDLE_HOURS:-2}"       # an Orca wo
 FACTORY_DISK_WS_TARGET_IDLE_HOURS="${FACTORY_DISK_WS_TARGET_IDLE_HOURS:-24}"   # the target/ of an open Orca workspace is removed after this long without a build
 FACTORY_DISK_SLOT_IDLE_HOURS="${FACTORY_DISK_SLOT_IDLE_HOURS:-2}"     # a build slot no worktree holds is emptied after this long unused
 FACTORY_GOAL_ORDER="${FACTORY_GOAL_ORDER:-G1 G2 G3 G4}"  # claim order of goal milestones ("G<n> · <slice>"); the owner's decision, a GOALS.md-level change
+FACTORY_ONE_MILESTONE="${FACTORY_ONE_MILESTONE:-0}"   # 1: builders take new work only from the current milestone (ready_issues in lib-line.sh) until no bot can move it; 0: goal order only, a free lane takes the next milestone's work
 FACTORY_ETA_DEFAULT_H=10          # eta.sh: factory hours from ready to merged when there is no history yet
 FACTORY_STUCK_NEEDS_HUMAN_H=24    # stuck.sh: needs-human older than this many hours
 FACTORY_STUCK_BUILD_H=8           # stuck.sh: building/rework this many factory hours (8-23h) with no new commit

@@ -135,7 +135,8 @@ def open_issues(cfg):
 
 
 def queue(lane):
-    r = subprocess.run(["bash", "-c", f'. "{BIN}/lib.sh"; ready_issues {lane}'], capture_output=True, text=True)
+    # Every milestone, also when builders take one at a time: an ETA counts the work of the milestones before it.
+    r = subprocess.run(["bash", "-c", f'. "{BIN}/lib.sh"; FACTORY_ONE_MILESTONE=0 ready_issues {lane}'], capture_output=True, text=True)
     if r.returncode != 0:
         raise GhError(f"ready_issues {lane}: {r.stderr.strip()[:200]}")
     return [int(x) for x in r.stdout.split()]

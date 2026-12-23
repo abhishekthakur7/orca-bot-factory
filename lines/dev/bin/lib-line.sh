@@ -92,13 +92,37 @@ prs_in_flight() { # -> work in flight: open PRs at a factory stage that still ne
 ready_issues() { # lane -> the lane's ready issue numbers in claim order: goal rank of the milestone (FACTORY_GOAL_ORDER,
 	# from the "G<n>" first word of its title; none or unranked last), then milestone due date (none last), then number.
 	# Only approved designs (design:ok) with a size; the size picks the lane (chore/small -> sonnet, large -> opus). Epics and parked ideas never.
-	local sizes; case "$1" in sonnet) sizes='"size:chore","size:small"' ;; opus) sizes='"size:large"' ;; *) return 0 ;; esac
-	local q='($order | split(" ")) as $o
-		| [.[] | select(any(.labels[]; .name == "factory:epic" or .name == "factory:idea") | not)
-			| select(any(.labels[]; .name == ('"$sizes"')))]
-		| sort_by([((.milestone.title // "" | split(" ")[0]) as $g | ($o | index($g)) // 99), (.milestone.dueOn // "9999"), .number])[].number'
-	gh issue list -R "$FACTORY_REPO" --state open --label factory:ready --label design:ok --author "$FACTORY_OWNER" --limit 200 \
-		--json number,labels,milestone --jq "$(printf '%s' "$q" | sed "s/\$order/\"${FACTORY_GOAL_ORDER:-G1 G2 G3 G4}\"/")"
+	# One milestone at a time (FACTORY_ONE_MILESTONE=1, off by default): only the current milestone's issues, for every lane. The current one is the
+	# first, in the order above, that a bot can still move: an issue being built, checked or merged, or a ready one that waits for no
+	# open issue. A milestone left with only parked, needs-human, undesigned or blocked work does not stop the line: the next one is
+	# current until that work is ready again. `hotfix` issues then come first, whatever their milestone.
+	local lane="$1" rows cur="" found="" n l st title waits
+	case "$lane" in sonnet|opus) ;; *) return 0 ;; esac
+	rows="$(gh issue list -R "$FACTORY_REPO" --state open --author "$FACTORY_OWNER" --limit 500 --json number,labels,milestone --jq . \
+		| jq -r --arg order "${FACTORY_GOAL_ORDER:-G1 G2 G3 G4}" '
+		def has($l): any(.labels[]; .name == $l);
+		($order | split(" ")) as $o
+		| [.[] | select((has("factory:epic") or has("factory:idea")) | not)
+			| (if has("size:large") then "opus" elif has("size:chore") or has("size:small") then "sonnet" else "-" end) as $lane
+			| (if has("factory:ready") then (if has("design:ok") and $lane != "-" then (if has("hotfix") then "hotfix" else "ready" end) else null end)
+				elif any(.labels[].name; IN("factory:building", "factory:review", "factory:rework", "factory:qa", "factory:check", "factory:approved")) then "moving"
+				else null end) as $st
+			| select($st)
+			| {n: .number, lane: $lane, st: $st, title: (.milestone.title // ""), due: (.milestone.dueOn // "9999")}]
+		| sort_by([((.title | split(" ")[0]) as $g | ($o | index($g)) // 99), .due, .title, .n])[]
+		| [.n, .lane, .st, .title] | @tsv')" || return 1
+	[ -n "$rows" ] || return 0
+	if [ "${FACTORY_ONE_MILESTONE:-0}" = 0 ]; then
+		awk -F'\t' -v l="$lane" '$3 != "moving" && $2 == l { print $1 }' <<<"$rows"; return 0
+	fi
+	awk -F'\t' -v l="$lane" '$3 == "hotfix" && $2 == l { print $1 }' <<<"$rows"
+	while IFS=$'\t' read -r n l st title; do
+		# A dependency that cannot be read keeps the milestone current: a network error must not send the bots to the next one.
+		if [ "$st" = moving ] || awk -F'\t' -v t="$title" '$3 == "moving" && $4 "" == t "" { f = 1 } END { exit !f }' <<<"$rows" \
+			|| ! waits="$(deps_open "$n" </dev/null)" || [ -z "$waits" ]; then cur="$title"; found=1; break; fi
+	done <<<"$rows"
+	[ -n "$found" ] || return 0
+	awk -F'\t' -v l="$lane" -v t="$cur" '$3 == "ready" && $2 == l && $4 "" == t "" { print $1 }' <<<"$rows"
 }
 
 # push_branch [<branch>] (#367): the ONLY way a factory script pushes a work branch. The destination is always named
