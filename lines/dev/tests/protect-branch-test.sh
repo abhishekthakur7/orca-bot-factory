@@ -3,8 +3,10 @@
 # and that a plan or rights refusal only warns, so setup-github.sh goes on.
 # Run when protect-branch.sh changes: bash factory/tests/protect-branch-test.sh
 set -uo pipefail
+unset FACTORY_REPO_ROOT FACTORY_LEDGER_SHA FACTORY_STATE_DIR FACTORY_CLEANUP_MAIN GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 src="$(cd "$(dirname "$0")/.." && pwd -P)"
-tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+tmp="$(mktemp -d)" && [ -n "$tmp" ] && [ -d "$tmp" ] || { echo "setup failed: mktemp -d" >&2; exit 2; }
+trap 'rm -rf "$tmp"' EXIT
 git init -q "$tmp/repo" && cp -R "$src" "$tmp/repo/factory"
 bin="$tmp/repo/factory/bin"
 export LOG="$tmp/calls.log" SENT="$tmp/sent.json"

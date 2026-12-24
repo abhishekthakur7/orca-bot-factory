@@ -16,7 +16,7 @@
 . "$(dirname "$0")/lib.sh"
 cmd="${1:-}"
 note_file() { # station ref → the note's path (the ref's # becomes -)
-	case "$2" in pr#[0-9]* | issue#[0-9]*) ;; *) die "handoff.sh: ref must be pr#<n> or issue#<n>, not '$2'" ;; esac
+	[[ "$2" =~ ^(pr|issue)#[0-9]+$ ]] || die "handoff.sh: ref must be pr#<n> or issue#<n>, not '$2'" # all of it: the ref becomes a file name
 	case "$1" in '' | *[!A-Za-z0-9_-]*) die "handoff.sh: bad station '$1'" ;; esac
 	echo "$STATE_DIR/handoff/$1-${2/\#/-}.md"
 }

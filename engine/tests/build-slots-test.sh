@@ -5,17 +5,21 @@
 # a newer worktree, made the older worktree's run print (and use) the newer worktree's path.
 # Run when bot-workspace.sh or build-slot.sh changes: bash factory/tests/build-slots-test.sh
 set -uo pipefail
+unset FACTORY_REPO_ROOT FACTORY_LEDGER_SHA FACTORY_STATE_DIR FACTORY_CLEANUP_MAIN GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 unset CARGO_TARGET_DIR
 export FACTORY_LEDGER_DIRECT=1
 gh() { return 0; }; export -f gh   # lib.sh puts Homebrew first on PATH, so a fake gh must be a function
+export AUTH_TIMEOUT_CMD=   # so the fake gh (a shell function) can run, not wrapped by timeout
 src="$(cd "$(dirname "$0")/.." && pwd -P)"
-tmp="$(cd "$(mktemp -d)" && pwd -P)"; trap 'rm -rf "$tmp"' EXIT
+tmp="$(mktemp -d)" && [ -n "$tmp" ] && [ -d "$tmp" ] && tmp="$(cd "$tmp" && pwd -P)" || { echo "setup failed: mktemp -d" >&2; exit 2; }
+trap 'rm -rf "$tmp"' EXIT # only after the check above: a failed mktemp must never make this delete the caller's folder
 fails=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: expected '$2', got '$3'"; fails=$((fails+1)); fi; }
 
-git init -q --bare "$tmp/remote.git"
-git clone -q "$tmp/remote.git" "$tmp/repo" 2>/dev/null
-cd "$tmp/repo" && git config user.email t@t && git config user.name t && git checkout -q -b main
+git init -q --bare "$tmp/remote.git" \
+	&& git clone -q "$tmp/remote.git" "$tmp/repo" 2>/dev/null || { echo "setup failed: git init or clone" >&2; exit 2; }
+cd "$tmp/repo" && [ "$(git rev-parse --show-toplevel)" = "$tmp/repo" ] || { echo "setup failed: not inside the throwaway repo; nothing was written" >&2; exit 2; }
+git config user.email t@t && git config user.name t && git checkout -q -b main
 cp -R "$src" factory; echo "FACTORY_MAIN_CHECKOUT=\"$tmp/repo\"" >>factory/config.sh
 mkdir src && printf '[package]\nname = "probe"\nversion = "0.1.0"\nedition = "2021"\n' >Cargo.toml
 echo 'fn main() { println!("{}", env!("CARGO_MANIFEST_DIR")); }' >src/main.rs

@@ -1,7 +1,7 @@
 // The Bot Factory panel: six steps from an empty repository to a running bot team.
 // No build step: Orca strips the types and compiles the JSX when the panel loads.
 import {
-  atom, Badge, Button, Callout, Card, CodeView, Heading, KeyValue, plugin, read, Row, Select, set, Stack, Switch, Tab, Table, Tabs,
+  atom, Badge, Button, Callout, Card, CodeView, Heading, KeyValue, plugin, read, Row, Select, set, Stack, Tab, Table, Tabs,
   Text, Textarea, type PanelContext
 } from 'orca'
 import type { BotState, Check, Editable, Job, JobKind } from './core'
@@ -170,13 +170,6 @@ function Install() {
         <Button icon="download" disabled={!ready || read(busy) || (info?.installed ? !info.installed.managed : false)} onPress={() => start(onBase ? 'update' : 'install')}>{info?.installed ? 'Update' : 'Install'}</Button>
       </Row>
       <Text muted size="xs">Copies the engine and the line into factory/. Your config.sh and edited line files are kept on update.</Text>
-      {onBase ? (
-        <Switch label={`Update this repository by itself after a plugin update (pushes to origin/${info?.base ?? 'main'})`} checked={v?.update.auto ?? false} onChange={async (on) => {
-          const r = await call(() => plugin.request('update.auto', { repo: read(repo), on }))
-          const now = read(view)
-          if (r && now) set(view, { ...now, update: { ...now.update, auto: r.auto } })
-        }} />
-      ) : null}
       <JobOut kind={onBase ? 'update' : 'install'} />
     </Step>
   )

@@ -4,8 +4,10 @@
 # is still judged by main's copies. Temp origin, fake gh that records the status the gate posts.
 # Run when gate.sh, ledger.sh or lib.sh change: bash factory/tests/gate-main-test.sh
 set -uo pipefail
+unset FACTORY_REPO_ROOT FACTORY_LEDGER_SHA FACTORY_STATE_DIR FACTORY_CLEANUP_MAIN GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 src="$(cd "$(dirname "$0")/.." && pwd -P)"
-tmp="$(cd "$(mktemp -d)" && pwd -P)"; trap 'rm -rf "$tmp"' EXIT
+tmp="$(mktemp -d)" && [ -n "$tmp" ] && [ -d "$tmp" ] && tmp="$(cd "$tmp" && pwd -P)" || { echo "setup failed: mktemp -d" >&2; exit 2; }
+trap 'rm -rf "$tmp"' EXIT # only after the check above: a failed mktemp must never make this delete the caller's folder
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t STATUS_LOG="$tmp/status.log"
 gh() { case "$*" in *statuses*) echo "$*" >>"$STATUS_LOG" ;; esac; return 0; }; export -f gh
 fails=0
@@ -14,7 +16,7 @@ has() { case "$3" in *"$2"*) check "$1" yes yes ;; *) check "$1" "…$2…" "$3"
 last_state() { tail -1 "$STATUS_LOG" | sed -n 's/.*state=\([a-z]*\).*/\1/p'; }
 
 git init -q --bare -b main "$tmp/origin.git"
-git clone -q "$tmp/origin.git" "$tmp/seed" 2>/dev/null && cp -R "$src" "$tmp/seed/factory" && rm -f "$tmp/seed/factory/project.env"
+git clone -q "$tmp/origin.git" "$tmp/seed" 2>/dev/null && cp -R "$src" "$tmp/seed/factory" && rm -f "$tmp/seed/factory/project.env" || { echo "setup failed: git clone" >&2; exit 2; }
 mkdir -p "$tmp/seed/tools/dev"
 # main's verify.sh: passes only when the tree it runs on has proof.txt, and says which tree that was (its repo_root).
 cat >"$tmp/seed/tools/dev/verify.sh" <<'V'
@@ -27,7 +29,7 @@ V
 chmod +x "$tmp/seed/tools/dev/verify.sh"
 git -C "$tmp/seed" add -A && git -C "$tmp/seed" commit -qm base && git -C "$tmp/seed" push -q origin HEAD:main
 main_sha="$(git -C "$tmp/seed" rev-parse HEAD)"
-git clone -q "$tmp/origin.git" "$tmp/repo"; R="$tmp/repo"; S="$R/.git/factory"
+git clone -q "$tmp/origin.git" "$tmp/repo" || { echo "setup failed: git clone" >&2; exit 2; }; R="$tmp/repo"; S="$R/.git/factory"
 # A PR that edits verify.sh to always pass and gate.sh (keeping lib.sh) to post success: neither may judge it.
 git -C "$R" switch -qc factory/5-evil
 printf '#!/bin/sh\necho branch-verify\nexit 0\n' >"$R/tools/dev/verify.sh"

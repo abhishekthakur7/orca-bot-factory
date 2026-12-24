@@ -57,7 +57,7 @@ put() { printf '%s\n' "$2" >"$1.tmp.$$" && mv "$1.tmp.$$" "$1"; } # file content
 
 slots() { # prints "key<TAB>slot": epoch of the latest cron time ≤ NOW (in FACTORY_TZ, searching back 8 days)
 	python3 -I - "$NOW" "$TZ_" "$TABLE" <<'PY'
-import sys, datetime, zoneinfo
+import sys, datetime, zoneinfo, re
 now, tz = int(sys.argv[1]), zoneinfo.ZoneInfo(sys.argv[2])
 def field(s, lo, hi):
     out = set()
@@ -71,6 +71,9 @@ def field(s, lo, hi):
 for line in open(sys.argv[3], encoding="utf-8"):
     if not line.strip() or line.startswith("#"): continue
     f = line.rstrip("\n").split("\t"); c = f[5].split()
+    # The key names state files ($STATE/nhip/<key>.*): a plain name only, never a path. Such a row is not a station.
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", f[0]):
+        print(f"station table: row with a bad key skipped: {f[0][:40]!r}", file=sys.stderr); continue
     mi, hr, dom, mon, dow = field(c[0], 0, 59), field(c[1], 0, 23), field(c[2], 1, 31), field(c[3], 1, 12), field(c[4], 0, 7)
     if 7 in dow: dow.add(0)
     t = datetime.datetime.fromtimestamp(now - now % 60, tz)
@@ -184,9 +187,13 @@ done
 station() { # one station: precheck → machine slot → create → lease → .slot. Exit 3 (runs in a subshell): no machine slot.
 	local k="$1" s="$2" bot name chain eff cron grace pre sec task
 	IFS=$'\t' read -r k bot name chain eff cron grace pre sec task <<<"$(row "$k")"
+	# The section is written into the command the run starts with (bot-workspace.sh <section>) and matched against lease globs.
+	case "$sec" in '' | *[!a-z0-9-]*) alarm "station $k: section '$sec' is not a plain name (a-z, 0-9, -); station not run"; return 0 ;; esac
 	if [ "$pre" != - ]; then
 		# shellcheck disable=SC2086
 		set -- $pre
+		# A precheck is a script of factory/bin, named plainly: a cell with a path in it (../, /) would run any program on the machine.
+		case "${1:-}" in '' | */* | .* | -*) alarm "station $k: precheck '${1:-}' is not a script name in $B; station not run"; return 0 ;; esac
 		"$B/$1" "${@:2}" >/dev/null 2>&1 || { put "$N/$k.slot" "$s"; rm -f "$N/$k.wait"; return 0; }
 	fi
 	# A script station (chain "script:-"): the task column is a factory/bin command that does the whole job and logs it
@@ -194,6 +201,7 @@ station() { # one station: precheck → machine slot → create → lease → .s
 	if [ "$chain" = script:- ]; then
 		# shellcheck disable=SC2086
 		set -- $task
+		case "${1:-}" in '' | */* | .* | -*) alarm "station $k: script '${1:-}' is not a script name in $B; station not run"; return 0 ;; esac
 		[ -x "$B/$1" ] || [ -f "$B/$1" ] || { alarm "station $k: script $1 not found in $B"; return 0; }
 		(cd / && nohup /usr/bin/lockf -k -t 0 "$N/$k.run.lock" bash "$B/$1" "${@:2}" >>"$N/$k.log" 2>&1 </dev/null &)
 		put "$N/$k.slot" "$s"; rm -f "$N/$k.wait"
@@ -281,6 +289,7 @@ for k in $due; do
 	s="$(slot_of "$k")"
 	[ ! -f "$N/$k.lease" ] || continue # the previous run is still going: no duplicate dispatch, .slot unchanged
 	grace="$(row "$k" | cut -f7)"
+	case "$grace" in '' | *[!0-9]*) alarm "station $k: grace '$grace' is not a number of minutes; using 10"; grace=10 ;; esac # never text inside $(( ))
 	if [ "$k" != "$urgent" ] && [ $((NOW - s)) -gt $((grace * 60)) ]; then
 		put "$N/$k.slot" "$s"; rm -f "$N/$k.wait"; log_run nhip "$k" skip-grace 0 "slot $(date -r "$s" '+%d/%m %H:%M')"
 		continue

@@ -2,6 +2,7 @@
 # Tests has-triage.sh (factory issues without a milestone) with a fake gh, in a temp repo.
 # Run when the Triage precheck changes: bash factory/tests/has-triage-test.sh
 set -Eeuo pipefail
+unset FACTORY_REPO_ROOT FACTORY_LEDGER_SHA FACTORY_STATE_DIR FACTORY_CLEANUP_MAIN GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 src="$(cd "$(dirname "$0")/.." && pwd -P)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 git -C "$tmp" init -q && cp -R "$src" "$tmp/factory"

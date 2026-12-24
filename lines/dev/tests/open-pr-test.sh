@@ -3,9 +3,11 @@
 # "Closes #<issue>", then the Builder's summary, then one gate line, also after a builder rewrote the body by hand.
 # Run when open-pr.sh changes: bash factory/tests/open-pr-test.sh
 set -uo pipefail
+unset FACTORY_REPO_ROOT FACTORY_LEDGER_SHA FACTORY_STATE_DIR FACTORY_CLEANUP_MAIN GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 export FACTORY_LEDGER_DIRECT=1
 src="$(cd "$(dirname "$0")/.." && pwd -P)"
-tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+tmp="$(mktemp -d)" && [ -n "$tmp" ] && [ -d "$tmp" ] || { echo "setup failed: mktemp -d" >&2; exit 2; }
+trap 'rm -rf "$tmp"' EXIT
 git init -q "$tmp/repo" && cp -R "$src" "$tmp/repo/factory"
 git -C "$tmp/repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m base
 git -C "$tmp/repo" checkout -q -b factory/9-thing

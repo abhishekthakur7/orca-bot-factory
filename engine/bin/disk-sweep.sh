@@ -5,6 +5,7 @@
 #   1. Orca workspaces of this repo (as `orca worktree list` gives them, made by the owner, Monica or the Medic) whose PR is merged or closed:
 #      the workspace is removed (through `orca worktree rm`, so Orca forgets it too; git if Orca cannot be reached).
 #   2. The real target/ folder of an Orca workspace that is still open but has not been built in FACTORY_DISK_WS_TARGET_IDLE_HOURS.
+#      1 and 2 touch folders the owner made, not the factory: they run only with FACTORY_DISK_SWEEP_WORKSPACES=1 (config.sh; off by default).
 #   3. A build slot (<repo>-wt/.targets/pool.<n>, or an old per-station <station>[.<n>]) no worktree holds and nothing used in FACTORY_DISK_SLOT_IDLE_HOURS:
 #      emptied under the station's workspace lock, so a run cannot take it meanwhile (bot-workspace.sh picks slots under that lock).
 #   0. Every tick (#426): a bot-* worktree whose run's lease is done or expired, clean, pushed and idle, is removed through
@@ -95,6 +96,9 @@ last="$(cat "$N/disk-sweep-last" 2>/dev/null || echo 0)"
 if [ "$mode" != --now ] && [ "$mode" != --dry-run ] && [ $((NOW - last)) -lt $((EVERY * 60)) ] && [ "$before" -ge $((LOW * 1048576)) ]; then exit 0; fi
 [ "$mode" = --dry-run ] || echo "$NOW" >"$N/disk-sweep-last"
 
+# 1 + 2 only when the owner asked for them (FACTORY_DISK_SWEEP_WORKSPACES=1): these are the owner's own workspaces. The block
+# down to its closing "fi" is left unindented.
+if [ "${FACTORY_DISK_SWEEP_WORKSPACES:-0}" = 1 ]; then
 # Which workspaces exist is asked of Orca (no folder layout is assumed, each machine keeps them where Orca puts them).
 # FACTORY_DISK_EXTRA_WORKSPACES: optional extra folders, each holding workspaces (one per subfolder), for worktrees made without Orca.
 # ORCA set: only that one. Otherwise the app's own CLI first, then the one on PATH: a shortcut on PATH can be unreadable
@@ -140,6 +144,7 @@ workspaces | sort -u | while IFS= read -r d; do
 		act target-removed "remove unused build $(basename "$d")/$TN ($(gb "$(size_kb "$t")")G)" rm -rf "$t"
 	fi
 done
+fi # FACTORY_DISK_SWEEP_WORKSPACES
 
 # 3. Build slots no worktree holds
 held="$(for l in "$M"-wt/*/"$TN"; do if [ -L "$l" ]; then readlink "$l"; fi; done)"

@@ -3,10 +3,12 @@
 . "$(dirname "$0")/lib.sh"
 # jq on a PR with .labels and .comments -> the SHA in the hidden mark `<!-- factory:<station>:pass sha=<40 hex> -->` that opens
 # the last `pass` comment of a station, or "" if none. A mark quoted inside another comment does not count.
+# Only comments written by the signed-in gh account count (viewerDidAuthor): on a repository where other people can comment,
+# anyone could otherwise type the mark and approve a commit. Comment data without that field is taken as the account's own.
 # Lean flow: the last `check` pass decides. (A size:chore task needs no mark at all: the gate alone, see below.)
 # Before the lean flow: a `qa:skip` PR is decided by review alone; any other PR needs review AND QA to have passed the SAME
 # commit. If the SHAs differ (or a mark is missing) the result is "" and the PR goes back to check.
-LAST_PASS_JQ='def last_pass($st): [.comments[].body | select(test("\\A<!-- factory:" + $st + ":pass[ -]"))] | last // ""
+LAST_PASS_JQ='def last_pass($st): [.comments[] | select(.viewerDidAuthor != false) | .body | select(test("\\A<!-- factory:" + $st + ":pass[ -]"))] | last // ""
 	| [capture("\\A<!-- factory:[a-z]+:pass sha=(?<s>[0-9a-f]{40}) -->").s] | first // "";'
 APPROVED_SHA_JQ="$LAST_PASS_JQ"'
 	if last_pass("check") != "" then last_pass("check")
@@ -48,7 +50,9 @@ for pr in $(gh pr list -R "$FACTORY_REPO" --state open --label factory:approved 
 		branch="$(gh pr view "$pr" -R "$FACTORY_REPO" --json headRefName --jq .headRefName 2>/dev/null || true)"
 		[[ "$branch" =~ ^factory/([0-9]+)- ]] && issue="${BASH_REMATCH[1]}"
 	fi
-	if [ -n "$issue" ] && [ "$(size_of issue "$issue" 2>/dev/null || true)" = chore ]; then appr="$sha"; fi
+	# Not when the PR touches a protected path (FACTORY_PROTECTED_PATHS), or when its files cannot be read: a chore label must
+	# not carry a change to the gate, the factory scripts or the agents' instruction files past the check and the owner.
+	if [ -n "$issue" ] && [ "$(size_of issue "$issue" 2>/dev/null || true)" = chore ] && protected_files "$pr" >/dev/null 2>&1; then appr="$sha"; fi
 	if [ "$appr" != "$sha" ] && carried "$pr" "$appr" "$sha"; then
 		gh pr comment "$pr" -R "$FACTORY_REPO" --body "HEAD ${sha:0:12} is the approved commit ${appr:0:12} plus clean merges of \`$FACTORY_BASE\` only (merged by git, no hand edits): the approval stands; only the gate must be green on this HEAD." >/dev/null
 		log_run shipper "pr#$pr" "carried" 0 "approved ${appr:0:12} → HEAD ${sha:0:12} (clean merge of $FACTORY_BASE)"

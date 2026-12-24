@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Tests factory/bin/nhip-watch.sh with a fake orca. Run when it changes: bash factory/tests/nhip-watch-test.sh
 set -uo pipefail
+unset FACTORY_REPO_ROOT FACTORY_LEDGER_SHA FACTORY_STATE_DIR FACTORY_CLEANUP_MAIN GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 src="$(cd "$(dirname "$0")/.." && pwd -P)"
-tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+tmp="$(mktemp -d)" && [ -n "$tmp" ] && [ -d "$tmp" ] || { echo "setup failed: mktemp -d" >&2; exit 2; }
+trap 'rm -rf "$tmp"' EXIT
 export NHIP_NAME="app · Nhịp" WATCH_DIR="$tmp/w" FIX="$tmp/list.json"
 cat >"$tmp/orca" <<'F'
 #!/usr/bin/env bash

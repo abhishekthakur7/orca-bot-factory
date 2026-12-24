@@ -3,17 +3,20 @@
 # and never leak the marker into stdout/stderr/log. Uses a temp Git remote, a fake gh, a fake marker.
 # Run when gate.sh changes: bash factory/tests/gate-scan-test.sh
 set -uo pipefail
+unset FACTORY_REPO_ROOT FACTORY_LEDGER_SHA FACTORY_STATE_DIR FACTORY_CLEANUP_MAIN GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 export FACTORY_LEDGER_DIRECT=1   # the copy under test runs itself; gate-main-test.sh covers the hand-off to main's copy
 src="$(cd "$(dirname "$0")/.." && pwd -P)"
-tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+tmp="$(mktemp -d)" && [ -n "$tmp" ] && [ -d "$tmp" ] && tmp="$(cd "$tmp" && pwd -P)" || { echo "setup failed: mktemp -d" >&2; exit 2; }
+trap 'rm -rf "$tmp"' EXIT
 marker="sk-$(printf 'Q%.0s' {1..24})"   # built at run time so this file holds no fake secret itself
 fails=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: expected '$2', got '$3'"; fails=$((fails+1)); fi; }
 gh() { [ "$1 ${2:-}" != "pr list" ] || [ -z "${GH_OPEN_PR:-}" ] || echo "$GH_OPEN_PR"; return 0; }; export -f gh
 
-git init -q --bare "$tmp/remote.git"
-git clone -q "$tmp/remote.git" "$tmp/repo" 2>/dev/null
-cd "$tmp/repo" && git config user.email t@t && git config user.name t && git checkout -q -b main
+git init -q --bare "$tmp/remote.git" \
+	&& git clone -q "$tmp/remote.git" "$tmp/repo" 2>/dev/null || { echo "setup failed: git init or clone" >&2; exit 2; }
+cd "$tmp/repo" && [ "$(git rev-parse --show-toplevel)" = "$tmp/repo" ] || { echo "setup failed: not inside the throwaway repo; nothing was written" >&2; exit 2; }
+git config user.email t@t && git config user.name t && git checkout -q -b main
 cp -R "$src" factory; mkdir -p tools/dev; printf '#!/bin/sh\nexit 0\n' >tools/dev/verify.sh; chmod +x tools/dev/verify.sh
 git add -A && git commit -qm base && git push -q origin main
 git checkout -q -b factory/test

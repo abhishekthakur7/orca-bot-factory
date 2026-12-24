@@ -14,11 +14,17 @@ if [ -z "$pr" ]; then
 	branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
 	pr="$(gh pr list -R "$FACTORY_REPO" --head "$branch" --state open --json number --jq '.[0].number // empty' 2>/dev/null || true)"
 	if [ -z "$pr" ] && [ -n "$branch" ] && [ "$branch" != "$FACTORY_BASE" ] && [ "$(git rev-list --count "origin/$FACTORY_BASE..HEAD" 2>/dev/null || echo 0)" -gt 0 ]; then
-		push_branch "$branch"
-		title="$(gh issue view "$issue" -R "$FACTORY_REPO" --json title --jq .title)"
-		url="$(gh pr create -R "$FACTORY_REPO" --base "$FACTORY_BASE" --head "$branch" --title "$title" --label builder:opus --label routed:escalated \
-			--body "$(printf 'Closes #%s\n\nBuilder Sonnet did not finish (%s); Opus continues on this branch.\n' "$issue" "$why")")"
-		pr="${url##*/}"
+		# gate.sh --checkpoint, not a bare push: the secret scan runs before any commit of this branch leaves the machine. A
+		# refusal (a finding, a scanner error, uncommitted changes) pushes nothing and opens no PR: the commits stay in this
+		# worktree and the issue goes back to ready for Opus.
+		if FACTORY_REPO_ROOT="$(git rev-parse --show-toplevel)" bash "$(dirname "$0")/gate.sh" --checkpoint >&2; then
+			title="$(gh issue view "$issue" -R "$FACTORY_REPO" --json title --jq .title)"
+			url="$(gh pr create -R "$FACTORY_REPO" --base "$FACTORY_BASE" --head "$branch" --title "$title" --label builder:opus --label routed:escalated \
+				--body "$(printf 'Closes #%s\n\nBuilder Sonnet did not finish (%s); Opus continues on this branch.\n' "$issue" "$why")")"
+			pr="${url##*/}"
+		else
+			echo "factory: escalate: $branch was not pushed (the checkpoint gate refused it, see above); no PR opened" >&2
+		fi
 	fi
 fi
 if [ -n "$pr" ]; then

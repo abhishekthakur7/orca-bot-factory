@@ -3,15 +3,20 @@
 # A locked worktree (cannot be removed): logged to errors.log, non-zero exit, bot-workspace.sh still makes a new workspace.
 # Run when bot-cleanup.sh changes: bash factory/tests/cleanup-test.sh
 set -uo pipefail
+unset FACTORY_REPO_ROOT FACTORY_LEDGER_SHA FACTORY_STATE_DIR FACTORY_CLEANUP_MAIN GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
+gh() { return 0; }; export -f gh
+export AUTH_TIMEOUT_CMD=   # so the fake gh (a shell function) can run, not wrapped by timeout
 src="$(cd "$(dirname "$0")/.." && pwd -P)"
-tmp="$(cd "$(mktemp -d)" && pwd -P)"; trap 'rm -rf "$tmp"' EXIT
+tmp="$(mktemp -d)" && [ -n "$tmp" ] && [ -d "$tmp" ] && tmp="$(cd "$tmp" && pwd -P)" || { echo "setup failed: mktemp -d" >&2; exit 2; }
+trap 'rm -rf "$tmp"' EXIT # only after the check above: a failed mktemp must never make this delete the caller's folder
 fails=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: expected '$2', got '$3'"; fails=$((fails+1)); fi; }
 exists() { [ -d "$1" ] && echo kept || echo gone; }
 
-git init -q --bare "$tmp/remote.git"
-git clone -q "$tmp/remote.git" "$tmp/repo" 2>/dev/null
-cd "$tmp/repo" && git config user.email t@t && git config user.name t && git checkout -q -b main
+git init -q --bare "$tmp/remote.git" \
+	&& git clone -q "$tmp/remote.git" "$tmp/repo" 2>/dev/null || { echo "setup failed: git init or clone" >&2; exit 2; }
+cd "$tmp/repo" && [ "$(git rev-parse --show-toplevel)" = "$tmp/repo" ] || { echo "setup failed: not inside the throwaway repo; nothing was written" >&2; exit 2; }
+git config user.email t@t && git config user.name t && git checkout -q -b main
 cp -R "$src" factory; git add -A && git commit -qm base && git push -q origin main
 wt="$tmp/repo-wt"; mkdir -p "$wt"
 for n in oldclean olddirty oldunpushed young current; do git worktree add -q --detach "$wt/bot-$n" main; done

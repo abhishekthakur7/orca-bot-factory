@@ -9,7 +9,7 @@ export type Overview = {
   bots: BotState[]
   live: Live | null
   jobs: Job[]
-  /** This plugin's version, whether the repository runs an older one, and whether it updates by itself. */
+  /** This plugin's version, whether the repository runs an older one, and whether it updates by itself (always false now). */
   update: { version: string; ready: boolean; auto: boolean }
 }
 
@@ -22,7 +22,7 @@ declare module 'orca' {
     'checks.get': { output: { checks: Check[] } }
     'file.get': { input: { repo: string; name: Editable }; output: { text: string | null } }
     'file.save': { input: { repo: string; name: Editable; text: string }; output: { ok: boolean; problems: string[] } }
-    /** Whether this repository's factory follows the plugin: an update of the plugin then updates it too. */
+    /** Following the plugin's version by itself is turned off: `on: true` is refused, `on: false` clears an older choice. */
     'update.auto': { input: { repo: string; on: boolean }; output: { auto: boolean } }
     /** Starts install.sh, update.sh, the tests, setup-github.sh or setup-bots.sh; progress comes as `job.changed`. */
     'job.start': { input: { repo: string; kind: JobKind; line?: string }; output: Job }

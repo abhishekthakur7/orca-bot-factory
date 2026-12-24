@@ -22,7 +22,9 @@ The `orca` command ships inside the app. If it is not on your `PATH`, use
 ## 1. Install the factory into your repository
 
 ```sh
-git clone https://github.com/ngoclinh93qt/orca-bot-factory ~/orca-bot-factory
+# ~/orca-bot-factory below is your local clone of this repository (its main holds the reviewed code): use its real path.
+# This copy is used only from such a clone and is never published. Never pull upstream into it, or press "Sync fork",
+# without reading what changed: everything in it runs on your machine as you.
 ~/orca-bot-factory/install.sh --line dev /path/to/your-repo
 cd /path/to/your-repo
 ```
@@ -46,7 +48,12 @@ repository. Check them, and edit the rest of `factory/config.sh`:
 | `FACTORY_PROJECT_TITLE` | the name of the GitHub Project board to create |
 | `FACTORY_APP` | the app QA records (an app name, or `pid:N`) |
 | `FACTORY_MAX_ROUNDS` | how many times a PR may be sent back before it needs you (default 2) |
-| `FACTORY_LIAISON_ISSUE` | the issue Jared uses to talk with a marketing team; ignore it if you have none |
+| `FACTORY_LIAISON_ISSUE` | the number of the issue Jared uses to talk with a marketing team; leave it empty if you have none (the liaison stations are off in `stations.tsv`) |
+| `FACTORY_PROTECTED_PATHS` | paths no bot may change without you: the factory, the gate, CI, and the files every agent run obeys (`AGENTS.md`, `CLAUDE.md`, `.claude/`, `.codex/`, `.mcp.json`). Add your own; never shorten it |
+| `FACTORY_PROTECT_ADMINS` | `0` leaves you (and so the bots, who use your `gh` login) free to push to the base branch; set `1` once setup is done, so GitHub itself refuses it |
+| `FACTORY_EVIDENCE_PUBLIC` | `0` (default): QA screen captures are pushed only to a private repository; `1` allows a public one |
+| `FACTORY_DISK_SWEEP_WORKSPACES` | `0` (default): the disk sweep never removes your own Orca workspaces or their build folders; `1` lets it |
+| `FACTORY_BUDGET` | a weekly token budget, for example `all=1.5B builder-*=600M`; empty means no limit on what the bots spend |
 | `FACTORY_TZ` | the time zone of the schedule in `stations.tsv` (default `UTC`) |
 | `FACTORY_CHAT_LANGUAGE` | the language of the bots' chat summaries; everything in the repo stays English |
 | `FACTORY_SHARED_TARGET` | a build folder every worktree shares (`target` for Rust); empty for none |
@@ -107,7 +114,12 @@ so you create them once.
    plugins off (list yours), denies the subagents, tools and MCP servers a station never needs (keep
    `Explore`, which RUN.md uses), excludes your personal `CLAUDE.md` (put its real path), turns off auto
    memory and Claude in Chrome, sends subagents to Haiku, caps tool output, and compacts long sessions
-   at 120k tokens. The plugin and MCP names in it are examples.
+   at 120k tokens. The plugin and MCP names in it are examples: add every MCP server and connector you
+   have (mail, drive, calendar, browser, chat) to `deny`, so a bot that reads a hostile issue cannot
+   reach them. It also denies reading your SSH, cloud, GitHub and GPG credentials through the file
+   tools and a few commands no bot needs (`gh auth token`, `gh pr merge`, `security`). These rules are a
+   second line only: a bot runs shell commands as you, so they do not replace a private repository and
+   your own approval of what gets merged.
 
 ## 5. Choose the models
 
@@ -134,7 +146,7 @@ in a chain so it only runs when Claude is out, for example `opus:opus,omp:anthro
    env file:
    ```sh
    mkdir -p ~/.omp && touch ~/.omp/.env && chmod 600 ~/.omp/.env
-   echo 'ANTHROPIC_API_KEY=sk-ant-...' >> ~/.omp/.env   # or open the file in an editor
+   open -e ~/.omp/.env   # add the line ANTHROPIC_API_KEY=sk-ant-... in the editor (typed into a command, the key would stay in your shell history)
    ```
    or add `ANTHROPIC_API_KEY` to OMP's environment in Orca: **Settings → Agents → OMP**. Do **not**
    export it in your shell profile or Claude Code's environment: Claude Code would then bill every Claude
@@ -216,8 +228,9 @@ Install **[Bot Metrics](https://github.com/ngoclinh93qt/orca-bot-metrics)**, the
 plugin:
 
 ```sh
-orca plugin install ngoclinh93qt/orca-bot-metrics      # then again with --approve <fingerprint>
-orca plugin open ngoclinh93qt.bot-metrics --panel bot-metrics
+orca plugin install /path/to/orca-bot-metrics          # your local clone of the reviewed copy, never owner/repo; then again with --approve <fingerprint>
+orca plugin list                                       # shows the plugin's key
+orca plugin open <plugin-key> --panel bot-metrics
 ```
 
 Its **Canvas** follows every issue and PR through the stages above, live, from the factory's run log.

@@ -99,7 +99,15 @@ export function parseStations(text: string): Station[] {
 /** Problems with one row's chain, effort and bot. `bots` is the team (names, any case); without it the bot is not checked. */
 export function rowProblems(c: string[], bots?: readonly string[]): string[] {
   const out: string[] = []
-  const [, bot, , chain, effort] = c
+  const [key = '', bot, , chain, effort, , grace = '', precheck = '', section = '', task = ''] = c
+  // tick.sh turns these cells into state file names, commands in factory/bin, arithmetic and the command a run starts with:
+  // only plain names and numbers, never a path or shell text.
+  const script = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/
+  if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(key)) out.push(`key "${key}" must be a plain name (letters, digits, - _ .)`)
+  if (!/^\d{1,5}$/.test(grace)) out.push(`grace "${grace}" must be a number of minutes`)
+  if (precheck !== '-' && !script.test(precheck.split(' ')[0])) out.push(`precheck "${precheck}" must start with the name of a script in factory/bin, without a path`)
+  if (!/^[a-z0-9-]+$/.test(section)) out.push(`section "${section}" must be lower-case letters, digits and -`)
+  if (chain === 'script:-' && !script.test(task.split(' ')[0])) out.push(`task "${task}" of a script station must start with the name of a script in factory/bin, without a path`)
   if (bots && !bots.some((b) => b.toLowerCase() === bot.toLowerCase())) out.push(`bot ${bot} is not in the team (bots/team.json)`)
   const links = parseChain(chain)
   if (!links) out.push(`model chain "${chain}" needs label:model pairs separated by commas, labels from ${MODEL_LABELS.join(', ')} (or script:-)`)

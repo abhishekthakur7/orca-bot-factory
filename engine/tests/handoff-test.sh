@@ -2,10 +2,12 @@
 # Tests handoff.sh (#5): the pause read from a fake Claude Code transcript, and the note written and read once. No network.
 #   bash factory/tests/handoff-test.sh
 set -uo pipefail
+unset FACTORY_REPO_ROOT FACTORY_LEDGER_SHA FACTORY_STATE_DIR FACTORY_CLEANUP_MAIN GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 src="$(cd "$(dirname "$0")/.." && pwd -P)"
-T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
-git init -q "$T/repo" && cp -R "$src" "$T/repo/factory" && git -C "$T/repo" add factory && git -C "$T/repo" -c user.name=t -c user.email=t@t commit -q -m init
-git -C "$T/repo" worktree add -q "$T/repo-wt/bot-checker-1234" && git -C "$T/repo" worktree add -q "$T/repo-wt/bot-builder-opus-1234"
+T="$(mktemp -d)" && [ -n "$T" ] && [ -d "$T" ] || { echo "setup failed: mktemp -d" >&2; exit 2; }
+trap 'rm -rf "$T"' EXIT
+git init -q "$T/repo" && cp -R "$src" "$T/repo/factory" && git -C "$T/repo" add factory && git -C "$T/repo" -c user.name=t -c user.email=t@t commit -q -m init || { echo "setup failed: the throwaway repo" >&2; exit 2; }
+git -C "$T/repo" worktree add -q "$T/repo-wt/bot-checker-1234" && git -C "$T/repo" worktree add -q "$T/repo-wt/bot-builder-opus-1234" || { echo "setup failed: git worktree add" >&2; exit 2; }
 mkdir -p "$T/bin" && printf '#!/bin/sh\nexit 0\n' >"$T/bin/gh" && chmod +x "$T/bin/gh"; export PATH="$T/bin:$PATH"
 export CLAUDE_PROJECTS="$T/projects" HANDOFF_NOW=1797380400 FACTORY_HANDOFF_IDLE_MIN=60
 h=factory/bin/handoff.sh; runs="$T/repo/.git/factory/runs.jsonl"
@@ -49,7 +51,7 @@ check "builders do not hand off yet" 1 "$(chk)"
 check "outside a worktree: cannot tell" 2 "$(cd "$T" && "$T/repo/$h" check >/dev/null 2>&1; echo $?)"
 check "no errors.log line for an answer" 0 "$(cat "$T/repo/.git/factory/logs/errors.log" 2>/dev/null | wc -l | tr -d ' ')"
 
-cd "$T/repo-wt/bot-checker-1234"
+cd "$T/repo-wt/bot-checker-1234" || { echo "setup failed: not inside the throwaway repo; nothing was written" >&2; exit 2; }
 printf 'Gate green at abc123; E2E still to do.\n' | "$h" write checker pr#42 >/dev/null; check "write: saved" 0 "$?"
 check "write: handed-off logged as the shared word" "checker pr#42 handed-off" "$(jq -r '.station+" "+.ref+" "+.outcome' "$runs")"
 check "write: the run's worktree is named" bot-checker-1234 "$(jq -r .ws "$runs")"

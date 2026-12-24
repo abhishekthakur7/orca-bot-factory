@@ -2,8 +2,10 @@
 # Tests how digest.sh and setup-github.sh find the digest issue (#126), with a fake gh, on a copy of factory/ in a temp repo.
 # Run when digest_issue, digest.sh or the digest part of setup-github.sh changes: bash factory/tests/digest-test.sh
 set -uo pipefail
+unset FACTORY_REPO_ROOT FACTORY_LEDGER_SHA FACTORY_STATE_DIR FACTORY_CLEANUP_MAIN GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 src="$(cd "$(dirname "$0")/.." && pwd -P)"
-tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+tmp="$(mktemp -d)" && [ -n "$tmp" ] && [ -d "$tmp" ] || { echo "setup failed: mktemp -d" >&2; exit 2; }
+trap 'rm -rf "$tmp"' EXIT
 git init -q "$tmp/repo" && cp -R "$src" "$tmp/repo/factory" && rm -f "$tmp/repo/factory/project.env"
 bin="$tmp/repo/factory/bin"; env="$tmp/repo/.git/factory/project.env"; mkdir -p "$tmp/repo/.git/factory"
 export ISSUES="$tmp/issues" CREATED="$tmp/created" COMMENTS="$tmp/comments"   # ISSUES: one line per issue "<number> <open|closed> [digest]"

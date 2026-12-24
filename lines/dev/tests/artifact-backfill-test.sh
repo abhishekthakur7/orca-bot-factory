@@ -2,6 +2,7 @@
 # Tests artifact-backfill.py: one import of the old factory files into the artifact store; a rerun adds nothing.
 # Run when artifact-backfill.py changes: bash factory/tests/artifact-backfill-test.sh
 set -Eeuo pipefail
+unset FACTORY_REPO_ROOT FACTORY_LEDGER_SHA FACTORY_STATE_DIR FACTORY_CLEANUP_MAIN GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 src="$(cd "$(dirname "$0")/.." && pwd -P)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 git -C "$tmp" init -q && cp -R "$src" "$tmp/factory"

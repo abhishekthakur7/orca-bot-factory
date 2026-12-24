@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Tests claude-limited.sh / fable-limited.sh on made-up Claude Code session records (CLAUDE_PROJECTS, LIMIT_NOW).
 set -u
+unset FACTORY_REPO_ROOT FACTORY_LEDGER_SHA FACTORY_STATE_DIR FACTORY_CLEANUP_MAIN GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 cd "$(dirname "$0")/../.." || exit 1
-T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+T="$(mktemp -d)" && [ -n "$T" ] && [ -d "$T" ] || { echo "setup failed: mktemp -d" >&2; exit 2; }
+trap 'rm -rf "$T"' EXIT
 fails=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: want [$2] got [$3]"; fails=$((fails + 1)); fi; }
 now=1796500000 # a fixed clock; records sit an hour before it

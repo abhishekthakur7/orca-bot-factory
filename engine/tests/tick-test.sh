@@ -2,10 +2,12 @@
 # Tests tick.sh (Nhịp, #118) with a fake clock (TICK_NOW), a fake station table and fake orca/gh/slot.sh/limits, on a copy of factory/ in a temp repo.
 # No network, no real automations. Run when tick.sh, lease.sh or stations.tsv change: bash factory/tests/tick-test.sh
 set -uo pipefail
+unset FACTORY_REPO_ROOT FACTORY_LEDGER_SHA FACTORY_STATE_DIR FACTORY_CLEANUP_MAIN GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 export FACTORY_DISK_SWEEP=0 # tick.sh would start disk-sweep.sh in the background; it has its own test
 export FACTORY_LEDGER_DIRECT=1 # test this copy of factory/bin, not origin/main (ledger.sh, #195)
 src="$(cd "$(dirname "$0")/.." && pwd -P)"
-export T; T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+export T; T="$(mktemp -d)" && [ -n "$T" ] && [ -d "$T" ] || { echo "setup failed: mktemp -d" >&2; exit 2; }
+trap 'rm -rf "$T"' EXIT
 git init -q "$T/repo" && cp -R "$src" "$T/repo/factory"
 bin="$T/repo/factory/bin"; N="$T/repo/.git/factory/nhip"; runs="$T/repo/.git/factory/runs.jsonl"
 # Fake gh: only `gh auth status` (the tick's access check, #246) is used; GH_FAIL=1 means signed out.
@@ -377,8 +379,24 @@ check "real table: Ship every 5 min" "$(at "2026-11-30 10:00")" "$(cat "$N/ship.
 check "real table: Build lanes every 5 min" "$(at "2026-11-30 10:00") $(at "2026-11-30 10:00")" "$(cat "$N/build-opus.slot") $(cat "$N/build-sonnet-3.slot")"
 check "real table: night slot too" yes "$(rm -f "$N/check.slot"; FACTORY_STATIONS="$real" TICK_NOW="$(at "2026-11-30 03:03")" "$bin/tick.sh" --seed; [ "$(cat "$N/check.slot")" = "$(at "2026-11-30 03:00")" ] && echo yes || echo no)"
 check "real table: no review/qa/qa-batch/improve rows" 0 "$(grep -v '^#' "$real" | cut -f1 | grep -cxE 'review|qa|qa-batch|improve')"
-# Task 4: the release row is the itch release, every 5 minutes, only when has-release.sh finds one.
-check "real table: release every 5 min on has-release.sh" "Laurie */5 * * * * has-release.sh" "$(awk -F'\t' '$1=="release"{print $2" "$6" "$8}' "$real")"
+# Task 4, changed: the stations that publish (release: the itch release, every 5 minutes on has-release.sh) or hand outsiders'
+# comments to a model (liaison, liaison-week) ship commented out; the owner turns one on by removing its "#".
+check "real table: release and liaison rows are off by default" 0 "$(grep -v '^#' "$real" | cut -f1 | grep -cxE 'release|liaison|liaison-week')"
+check "real table: the release row is kept, commented out" "Laurie */5 * * * * has-release.sh" "$(awk -F'\t' '$1=="#release"{print $2" "$6" "$8}' "$real")"
+# A row whose cells are not plain names is never run: a key with a path is no station, a precheck or script with a path is refused.
+reset; table "../evil|Laurie|Bad key|script:-|-|*/5 * * * *|10|-|shipper|fake.sh" "ok|Laurie|Fine|sonnet:sonnet|low|*/5 * * * *|10|pre-yes.sh|shipper|-"
+setslot ok "2026-11-30 09:55"; tick "2026-11-30 10:01" 2>/dev/null
+check "bad key: no state file outside nhip/, the good row still runs" "no 1" "$([ -e "$N/../evil.slot" ] && echo yes || echo no) $(creates)"
+reset; printf '#!/bin/sh\necho ran >>"$T/escaped.out"\n' >"$T/outside.sh"; chmod +x "$T/outside.sh"; rm -f "$T/escaped.out"
+up="$(python3 -I -c 'import os,sys; print(os.path.relpath(sys.argv[1], sys.argv[2]))' "$T/outside.sh" "$bin")"
+table "pathpre|Laurie|Path precheck|sonnet:sonnet|low|*/5 * * * *|10|$up|shipper|-" "pathtask|Laurie|Path task|script:-|-|*/5 * * * *|10|-|shipper|$up"
+setslot pathpre "2026-11-30 09:55"; setslot pathtask "2026-11-30 09:55"; tick "2026-11-30 10:01"
+sleep 1
+check "precheck or script with a path: never run, nothing dispatched" "no 0" "$([ -e "$T/escaped.out" ] && echo yes || echo no) $(creates)"
+check "...and said in error.log" 2 "$(grep -c 'is not a script name' "$N/error.log" 2>/dev/null)"
+reset; table "g|Laurie|Bad grace|sonnet:sonnet|low|*/5 * * * *|x[\$(touch $T/grace.out)]|pre-yes.sh|shipper|-"
+setslot g "2026-11-30 09:55"; tick "2026-11-30 10:01"
+check "grace that is not a number: not evaluated, 10 minutes used, station runs" "no 1" "$([ -e "$T/grace.out" ] && echo yes || echo no) $(creates)"
 # Token diet (2026-12-14): a script station (chain script:-) runs its factory/bin script with no model and no lease.
 reset; printf '#!/bin/sh\necho ran "$@" >>"$T/script.out"\n' >"$bin/fake-ship.sh"; chmod +x "$bin/fake-ship.sh"; rm -f "$T/script.out"
 table "ship|Laurie|Ship|script:-|-|*/5 * * * *|10|pre-yes.sh|shipper|fake-ship.sh a1"

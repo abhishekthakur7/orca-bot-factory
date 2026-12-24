@@ -1,12 +1,11 @@
 // Updating a repository's factory after the plugin itself was updated: update.sh against a local origin, and the worker
-// offering it once or doing it by itself.
+// offering it once, and never doing it by itself.
 import { execFileSync, spawnSync } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { git, makeMachine, SRC } from './fixture'
 import { olderThan, pluginVersion } from './core'
-import type { Job } from './core'
 import { activateWith } from './worker'
 
 /** The fixture's repo with a real (local) origin and a factory from an older version on its main. */
@@ -102,7 +101,7 @@ test('a refused push leaves main as it was and puts the update on a branch', () 
   }
 })
 
-test('the worker tells once that an update is ready, and does it by itself where the owner turned that on', async () => {
+test('the worker tells once that an update is ready, and never updates a repository by itself', async () => {
   const m = liveRepo()
   const host = mockHost({ results: { 'project.list': { projects: [{ id: 'p', name: 'app', kind: 'git', hostId: 'local', path: m.repo }], truncated: false } } })
   const start = () => mountWorker({ default: (orca) => activateWith(orca, m.env, 1) }, { host })
@@ -123,13 +122,15 @@ test('the worker tells once that an update is ready, and does it by itself where
     await new Promise((r) => setTimeout(r, 1500))
     assert.equal(shown().length, 1)
 
-    assert.deepEqual(await worker.request('update.auto', { repo: m.repo, on: true }), { auto: true })
-    await until(() => shown().length > 1)
-    assert.equal(shown()[1], `app: factory updated to ${version}`, worker.posts.map((p) => (p.payload as Job).out).at(-1))
-    assert.ok(m.onMain('.factory-version').includes(`version ${version}`))
-    const after = (await worker.request('overview.get', { repo: m.repo })) as { update: object }
-    assert.deepEqual(after.update, { version, ready: false, auto: true })
     assert.deepEqual(worker.refusals, [])
+    // Turning it on is refused, and an older stored choice is not followed: nothing is pushed, nothing more is told.
+    await assert.rejects(worker.request('update.auto', { repo: m.repo, on: true }), /turned off in this copy/)
+    assert.deepEqual(await worker.request('update.auto', { repo: m.repo, on: false }), { auto: false })
+    await new Promise((r) => setTimeout(r, 1500))
+    assert.equal(shown().length, 1)
+    assert.equal(git(m.bare, 'rev-parse', 'main'), head)
+    const after = (await worker.request('overview.get', { repo: m.repo })) as { update: object }
+    assert.deepEqual(after.update, { version, ready: true, auto: false })
   } finally {
     await worker.deactivate()
     fs.rmSync(m.root, { recursive: true, force: true })

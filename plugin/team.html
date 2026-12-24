@@ -378,8 +378,8 @@
       for (const part of x.split(',')) {
         const st = /^(\*|\d+-\d+)\/(\d+)$/.exec(part)
         const rg = /^(\d+)-(\d+)$/.exec(part)
-        if (st) { const [a, b] = st[1] === '*' ? [0, max - 1] : st[1].split('-').map(Number); for (let i = a; i <= b; i += Number(st[2])) out.push(i) }
-        else if (rg) for (let i = Number(rg[1]); i <= Number(rg[2]); i++) out.push(i)
+        if (st) { const [a, b] = st[1] === '*' ? [0, max - 1] : st[1].split('-').map(Number); const step = Number(st[2]); if (!step || b >= max) return null; for (let i = a; i <= b; i += step) out.push(i) }
+        else if (rg) { if (Number(rg[2]) >= max) return null; for (let i = Number(rg[1]); i <= Number(rg[2]); i++) out.push(i) }
         else if (/^\d+$/.test(part)) out.push(Number(part))
         else return null
       }

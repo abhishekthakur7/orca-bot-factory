@@ -36,7 +36,9 @@ clean_one() { # dir [sweep]
 	if [ -n "$why" ]; then
 		local t="${FACTORY_SHARED_TARGET:-target}"
 		if [ -n "${2:-}" ] && [ -L "$d/$t" ]; then echo "kept $d ($why) with its build slot"
-		elif [ -d "$d/$t" ]; then rm -rf "${d:?}/$t" && echo "kept $d ($why), removed $t/"; fi
+		# Only a build folder git ignores is deleted: a folder of that name the project tracks, or one git does not ignore, can
+		# hold the very changes this worktree is kept for.
+		elif [ -d "$d/$t" ] && git -C "$d" check-ignore -q "$t" 2>/dev/null; then rm -rf "${d:?}/$t" && echo "kept $d ($why), removed $t/"; fi
 		return 0
 	fi
 	if git -C "$main" worktree remove --force "$d"; then echo "removed $d"

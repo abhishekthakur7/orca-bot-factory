@@ -5,11 +5,13 @@
 # --speech names a foreign capture and ignores this worktree's app and the system listeners Puff ignores.
 # Run when it changes: bash factory/tests/real-use-ready-test.sh
 set -uo pipefail
+unset FACTORY_REPO_ROOT FACTORY_LEDGER_SHA FACTORY_STATE_DIR FACTORY_CLEANUP_MAIN GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 export FACTORY_LEDGER_DIRECT=1 # test this copy of factory/bin, not origin/main (ledger.sh, #195)
 src="$(cd "$(dirname "$0")/.." && pwd -P)"
-tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+tmp="$(mktemp -d)" && [ -n "$tmp" ] && [ -d "$tmp" ] || { echo "setup failed: mktemp -d" >&2; exit 2; }
+trap 'rm -rf "$tmp"' EXIT
 git init -q "$tmp/repo" && cp -R "$src" "$tmp/repo/factory"
-repo="$(cd "$tmp/repo" && pwd -P)"; bin="$repo/factory/bin"; S="$repo/.git/factory"
+repo="$(cd "$tmp/repo" && pwd -P)" || { echo "setup failed: the throwaway repo" >&2; exit 2; }; bin="$repo/factory/bin"; S="$repo/.git/factory"
 fails=0
 check() { # name expected actual
 	if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: expected '$2', got '$3'"; fails=$((fails+1)); fi

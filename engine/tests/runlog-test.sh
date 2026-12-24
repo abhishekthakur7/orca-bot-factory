@@ -4,10 +4,12 @@
 # role, outcome and place that Bot Metrics works out for older lines (its src/runlog.test.ts uses this table too).
 # Run when lib.sh's log_run or run_words changes: bash factory/tests/runlog-test.sh
 set -uo pipefail
+unset FACTORY_REPO_ROOT FACTORY_LEDGER_SHA FACTORY_STATE_DIR FACTORY_CLEANUP_MAIN GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 src="$(cd "$(dirname "$0")/.." && pwd -P)"
 schema="$src/spec/bot-run-log-v1.schema.json"
-tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
-git init -q "$tmp/repo" && cp -R "$src" "$tmp/repo/factory"
+tmp="$(mktemp -d)" && [ -n "$tmp" ] && [ -d "$tmp" ] || { echo "setup failed: mktemp -d" >&2; exit 2; }
+trap 'rm -rf "$tmp"' EXIT
+git init -q "$tmp/repo" && cp -R "$src" "$tmp/repo/factory" || { echo "setup failed: the throwaway repo" >&2; exit 2; }
 runs="$tmp/repo/.git/factory/runs.jsonl"; mkdir -p "${runs%/*}"
 fails=0
 check() { # name expected actual

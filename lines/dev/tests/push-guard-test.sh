@@ -4,6 +4,7 @@
 # Run when push_branch or a script that pushes changes: bash factory/tests/push-guard-test.sh
 # Fail closed (#368 R1): any failed setup step stops the script before it can run a git write in the caller's checkout.
 set -euo pipefail
+unset FACTORY_REPO_ROOT FACTORY_LEDGER_SHA FACTORY_STATE_DIR FACTORY_CLEANUP_MAIN GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 src="$(cd "$(dirname "$0")/.." && pwd -P)"
 tmp="$(mktemp -d)" && [ -n "$tmp" ] && [ -d "$tmp" ] || { echo "setup failed: mktemp -d" >&2; exit 2; }
 tmp="$(cd "$tmp" && pwd -P)"; trap 'rm -rf "$tmp"' EXIT

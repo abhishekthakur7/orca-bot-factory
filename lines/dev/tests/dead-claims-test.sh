@@ -2,8 +2,10 @@
 # Tests dead-claims.sh (#223) with a fake gh and a stub stage.sh, on a copy of factory/ in a temp repo (never touches the real $STATE).
 # Run when dead-claims.sh changes: bash factory/tests/dead-claims-test.sh
 set -uo pipefail
+unset FACTORY_REPO_ROOT FACTORY_LEDGER_SHA FACTORY_STATE_DIR FACTORY_CLEANUP_MAIN GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 src="$(cd "$(dirname "$0")/.." && pwd -P)"
-tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+tmp="$(mktemp -d)" && [ -n "$tmp" ] && [ -d "$tmp" ] || { echo "setup failed: mktemp -d" >&2; exit 2; }
+trap 'rm -rf "$tmp"' EXIT
 git init -q "$tmp/repo" && cp -R "$src" "$tmp/repo/factory"
 bin="$tmp/repo/factory/bin"
 state="$tmp/repo/.git/factory"; mkdir -p "$state/nhip"

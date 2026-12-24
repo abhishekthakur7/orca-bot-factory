@@ -2,14 +2,17 @@
 # Tests the sign-in check of bot-workspace.sh (#128) with a fake gh and a local origin, on a copy of factory/ in a temp repo.
 # Run when bot-workspace.sh or has-medic.sh changes: bash factory/tests/bot-workspace-test.sh
 set -uo pipefail
+unset FACTORY_REPO_ROOT FACTORY_LEDGER_SHA FACTORY_STATE_DIR FACTORY_CLEANUP_MAIN GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 src="$(cd "$(dirname "$0")/.." && pwd -P)"
-tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+tmp="$(mktemp -d)" && [ -n "$tmp" ] && [ -d "$tmp" ] || { echo "setup failed: mktemp -d" >&2; exit 2; }
+trap 'rm -rf "$tmp"' EXIT
 git init -q --bare "$tmp/origin.git"
-git init -q -b main "$tmp/repo" && git -C "$tmp/repo" remote add origin "$tmp/origin.git"
+git init -q -b main "$tmp/repo" && git -C "$tmp/repo" remote add origin "$tmp/origin.git" || { echo "setup failed: the throwaway repo" >&2; exit 2; }
 cp -R "$src" "$tmp/repo/factory"
 sed -i.bak "s|^FACTORY_MAIN_CHECKOUT=.*|FACTORY_MAIN_CHECKOUT=\"$tmp/repo\"|" "$tmp/repo/factory/config.sh"; rm -f "$tmp/repo/factory/config.sh.bak"
 # Model limits are not under test: tick.sh must not ask the real machine.
-printf '#!/bin/sh\nexit 1\n' >"$tmp/repo/factory/bin/fable-limited.sh"; printf '#!/bin/sh\nexit 1\n' >"$tmp/repo/factory/bin/codex-limited.sh"
+printf '#!/bin/sh\nexit 1\n' >"$tmp/repo/factory/bin/fable-limited.sh"; printf '#!/bin/sh\nexit 1\n' >"$tmp/repo/factory/bin/codex-limited.sh"; printf '#!/bin/sh\nexit 1\n' >"$tmp/repo/factory/bin/claude-limited.sh"
+export FACTORY_DISK_SWEEP=0 TART=/usr/bin/false TART_HOME="$tmp/tart" # tick.sh would start disk-sweep.sh in the background, on the real tart guests
 # origin/main carries factory/, so lease.sh goes through the real ledger launcher, as in a real run.
 git -C "$tmp/repo" add -A >/dev/null && git -C "$tmp/repo" -c user.name=t -c user.email=t@t commit -q -m init && git -C "$tmp/repo" push -q origin main
 git -C "$tmp/repo" fetch -q origin

@@ -10,6 +10,9 @@
 # Model by task (2026-12-14): check splits by PR size (size:small → Sonnet, everything else → Fable); Opus builds run at medium effort.
 # Pipeline rhythm (lean flow, 2026-12-07): build lanes, check and ship every 5 minutes, day and night; at most FACTORY_WIP_PRS PRs in flight. Review, QA, QA batch, release and improve were removed (one check per PR; release per milestone, Task 4).
 # One lane per station: a lease stops a second run while one is running; with no work the precheck skips the slot and no model runs.
+# Off by default (rows starting with "#" are not run): "release" publishes a signed build to the public by itself (itch.io,
+#   through ship-release.sh, written for one product) and "liaison"/"liaison-week" hand comments that anyone can write on the
+#   liaison issue to a model. Remove the leading "#" of a row only after reading its scripts and setting its config.sh values.
 #key	bot	name	chain	effort	cron	grace	precheck	section	task
 build-opus	Dinesh	Build (Opus)	opus:opus	medium	*/5 * * * *	10	has-work.sh opus	builder-opus	-
 build-opus-2	Dinesh	Build (Opus, lane 2)	opus:opus	medium	*/5 * * * *	10	has-work.sh opus	builder-opus	-
@@ -19,14 +22,14 @@ build-sonnet-3	Dinesh	Build (Sonnet, lane 3)	sonnet:sonnet	medium	*/5 * * * *	10
 check	Gilfoyle	Check (large)	fable:claude-fable-5-2,codex:gpt-6.3-astra,opus:opus	high	*/5 * * * *	10	solo.sh check-small next-pr.sh check large	checker	-
 check-small	Gilfoyle	Check (small)	sonnet:sonnet,opus:opus	medium	*/5 * * * *	10	solo.sh check next-pr.sh check small	checker	-
 ship	Laurie	Ship	script:-	-	*/5 * * * *	10	next-pr.sh approved	shipper	ship.sh
-release	Laurie	Release to itch	sonnet:sonnet	low	*/5 * * * *	10	has-release.sh	shipper	the itch release: follow the PLAYBOOK section "Shipper" (Release to itch)
+#release	Laurie	Release to itch	sonnet:sonnet	low	*/5 * * * *	10	has-release.sh	shipper	the itch release: follow the PLAYBOOK section "Shipper" (Release to itch)
 digest	Laurie	Digest	script:-	-	0 21 * * *	720	-	shipper	digest.sh
 medic	Laurie	Medic	codex:gpt-6.2-sol,sonnet:sonnet	medium	5 8-23 * * *	10	has-medic.sh	medic	-
 security	Gilfoyle	Weekly security	fable:claude-fable-5-2,codex:gpt-6.3-astra,opus:opus	high	0 18 * * 5	720	-	security	-
 compass	Monica	Weekly compass	opus:opus	high	30 8 * * 1	720	-	navigator	the Weekly compass run: follow the PLAYBOOK section "Weekly compass"
 health	Richard	Codebase health	opus:opus	high	0 10 * * 0	720	-	architect	the codebase health check
 improve-week	Laurie	Weekly improve	sonnet:sonnet	medium	0 17 * * 5	720	-	improver	the weekly review: read the last 7 days of runs.jsonl; clean old worktrees with factory/bin/bot-cleanup.sh
-liaison	Jared	Marketing update	sonnet:sonnet	medium	0 9,17 * * *	10	has-liaison.sh	jared	-
-liaison-week	Jared	Weekly marketing summary	sonnet:sonnet	medium	0 9 * * 1	720	-	jared	the weekly summary for marketing
+#liaison	Jared	Marketing update	sonnet:sonnet	medium	0 9,17 * * *	10	has-liaison.sh	jared	-
+#liaison-week	Jared	Weekly marketing summary	sonnet:sonnet	medium	0 9 * * 1	720	-	jared	the weekly summary for marketing
 triage	Monica	Triage	sonnet:sonnet	low	20 8-23 * * *	10	has-triage.sh	triage	the triage run: follow the PLAYBOOK section "Triage"
 stuck	Monica	Stuck report	sonnet:sonnet	low	40 8-23 * * *	10	stuck.sh --precheck	stuck	the stuck report: follow the PLAYBOOK section "Stuck report"

@@ -4,15 +4,18 @@
 # bot-cleanup.sh <worktree>, which this PR leaves as it was: the main checkout's copy may lag origin/main).
 # Run when claim.sh or bot-cleanup.sh changes: bash factory/tests/return-claim-test.sh
 set -uo pipefail
+unset FACTORY_REPO_ROOT FACTORY_LEDGER_SHA FACTORY_STATE_DIR FACTORY_CLEANUP_MAIN GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 export FACTORY_LEDGER_DIRECT=1 # test this copy of factory/bin, not origin/main (ledger.sh, #195)
 src="$(cd "$(dirname "$0")/.." && pwd -P)"
-tmp="$(cd "$(mktemp -d)" && pwd -P)"; trap 'rm -rf "$tmp"' EXIT
+tmp="$(mktemp -d)" && [ -n "$tmp" ] && [ -d "$tmp" ] && tmp="$(cd "$tmp" && pwd -P)" || { echo "setup failed: mktemp -d" >&2; exit 2; }
+trap 'rm -rf "$tmp"' EXIT # only after the check above: a failed mktemp must never make this delete the caller's folder
 fails=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: expected '$2', got '$3'"; fails=$((fails+1)); fi; }
 
-git init -q --bare "$tmp/remote.git"
-git clone -q "$tmp/remote.git" "$tmp/repo" 2>/dev/null
-cd "$tmp/repo" && git config user.email t@t && git config user.name t && git checkout -q -b main
+git init -q --bare "$tmp/remote.git" \
+	&& git clone -q "$tmp/remote.git" "$tmp/repo" 2>/dev/null || { echo "setup failed: git init or clone" >&2; exit 2; }
+cd "$tmp/repo" && [ "$(git rev-parse --show-toplevel)" = "$tmp/repo" ] || { echo "setup failed: not inside the throwaway repo; nothing was written" >&2; exit 2; }
+git config user.email t@t && git config user.name t && git checkout -q -b main
 cp -R "$src" factory; git add -A && git commit -qm base && git push -q origin main
 runs="$tmp/repo/.git/factory/runs.jsonl"
 export FIX="$tmp/issues.json" BRANCHES="$tmp/branches" HEADS="$tmp/heads" COMMENTS="$tmp/comments" STATUSES="$tmp/statuses"
@@ -33,7 +36,7 @@ gh() {
 		*) if [ -n "$q" ]; then echo "${REWORK:-}"; else echo "[]"; fi ;; # no --jq: prs_in_flight, no PR in flight
 		esac ;;
 	"api graphql") echo "${REWORK_ISSUE:-}" ;;
-	"issue list") jq -c '[.[]|select(.labels as $l|all($ARGS.positional[];. as $w|$l|index($w)))]' --args "${want[@]}" <"$FIX" | jq -c 'map(.labels |= map({name:.}))' | jq -r "$q" ;;
+	"issue list") jq -c '[.[]|select(.labels as $l|all($ARGS.positional[];. as $w|$l|index($w)))]' --args ${want[@]+"${want[@]}"} <"$FIX" | jq -c 'map(.labels |= map({name:.}))' | jq -r "$q" ;;
 	"issue view") case "$*" in
 		*"--json body"*) echo "" ;;
 		*) jq -r --argjson n "$3" '.[]|select(.number==$n)|.title' "$FIX" ;;
@@ -42,7 +45,7 @@ gh() {
 	"issue comment"|"pr comment") [ -z "${FAIL_COMMENT:-}" ] || { echo "HTTP 502" >&2; return 1; }; echo "$1#$3 ${*: -1}" >>"$COMMENTS" ;;
 	"api repos/"*"/issues?"*)
 		a="${2#*labels=}"; IFS=, read -ra want <<<"${a%%&*}"
-		jq -c '[.[]|select(.labels as $l|all($ARGS.positional[];. as $w|$l|index($w)))]' --args "${want[@]}" <"$FIX" | jq -r "$q" ;;
+		jq -c '[.[]|select(.labels as $l|all($ARGS.positional[];. as $w|$l|index($w)))]' --args ${want[@]+"${want[@]}"} <"$FIX" | jq -r "$q" ;;
 	"api repos/"*"/git/matching-refs/heads/"*) { grep "^${2#*/matching-refs/heads/}" "$BRANCHES" || true; } | jq -R '{ref:("refs/heads/"+.), object:{sha:"x"}}' | jq -s . | jq -r "${q:-.}" ;;
 	"api repos/"*"/commits/"*"/statuses") awk -v s="$(cut -d/ -f5 <<<"$2")" '$1==s{print $2; f=1} END{if(!f) print "none"}' "$STATUSES" ;;
 	"api repos/"*"/pulls/"*) awk -v n="${2##*/}" '$1==n{print $2}' "$HEADS" ;;

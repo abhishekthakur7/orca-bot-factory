@@ -41,8 +41,10 @@ if git -C "$wt" diff --cached --quiet; then echo "origin/$base already has this 
 		b="bot-factory/update-$version"
 		git -C "$wt" push -q origin "HEAD:refs/heads/$b" || die "could not push; nothing changed"
 		echo "origin/$base did not take the push, so the update is on the branch $b."
-		(cd "$wt" && gh pr create --base "$base" --head "$b" --title "Update the bot factory to $version" \
-			--body "Made by Bot Factory $version. It touches only factory/. Runs use it once this is merged.") || echo "Open a pull request from $b to finish."
+		# -R: in a fork, gh would otherwise open the pull request on the parent repository, publishing factory/ to someone else.
+		slug="$(sed -n 's/^FACTORY_REPO="\([^"]*\)".*/\1/p' "$wt/factory/config.sh" | head -1)"
+		{ [[ "$slug" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] && (cd "$wt" && gh pr create -R "$slug" --base "$base" --head "$b" --title "Update the bot factory to $version" \
+			--body "Made by Bot Factory $version. It touches only factory/. Runs use it once this is merged."); } || echo "Open a pull request from $b to finish."
 		exit 3
 	fi
 fi

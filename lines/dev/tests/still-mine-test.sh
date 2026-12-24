@@ -2,10 +2,12 @@
 # Tests still-mine.sh and verdict.sh's stage guard with a fake gh, on a copy of factory/ in a temp repo.
 # Run when either changes: bash factory/tests/still-mine-test.sh
 set -uo pipefail
+unset FACTORY_REPO_ROOT FACTORY_LEDGER_SHA FACTORY_STATE_DIR FACTORY_CLEANUP_MAIN GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 export FACTORY_LEDGER_DIRECT=1 # test this copy of factory/bin, not origin/main (ledger.sh, #195)
 src="$(cd "$(dirname "$0")/.." && pwd -P)"
-tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
-git init -q "$tmp/repo" && cp -R "$src" "$tmp/repo/factory"
+tmp="$(mktemp -d)" && [ -n "$tmp" ] && [ -d "$tmp" ] || { echo "setup failed: mktemp -d" >&2; exit 2; }
+trap 'rm -rf "$tmp"' EXIT
+git init -q "$tmp/repo" && cp -R "$src" "$tmp/repo/factory" || { echo "setup failed: the throwaway repo" >&2; exit 2; }
 bin="$tmp/repo/factory/bin"; runs="$tmp/repo/.git/factory/runs.jsonl"
 export LABELS="$tmp/labels"   # the fake PR's labels, one per line
 export COMMENTS="$tmp/comments"   # the fake PR's comments, appended

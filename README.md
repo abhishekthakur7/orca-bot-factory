@@ -12,6 +12,36 @@ The [Bot Metrics](https://github.com/ngoclinh93qt/orca-bot-metrics) plugin draws
 
 <img src="docs/images/canvas.jpg" alt="Bot canvas of the factory building Puff" width="100%">
 
+## This copy: reviewed, for private use, never published
+
+This is a reviewed copy of the upstream project, for private use. **It is used only from a local clone of this
+repository, and it is never published:** no version tags are cut from it and it is not listed in any plugin directory.
+`install.sh`, `update.sh` and `orca plugin install <folder>` all run from that clone.
+
+- **Never install it by name** (`orca plugin install <owner>/<repo>`), by Git URL or from a share link. Orca then takes
+  the newest version tag, and the tags in this repository are the upstream ones from before the review.
+- **To update:** change the clone (or pull this repository's `main`), read what changed, then run `update.sh` for each
+  product repository and the plugin install commands again.
+- **Do not sync with upstream unread.** GitHub's "Sync fork" button and `git pull upstream` bring in code nobody here
+  has read, and everything in this repository runs on your machine as you, with no sandbox.
+
+It differs from upstream in these ways:
+
+- **Nothing installs or updates itself from the network.** The plugin does not update a repository's factory by itself, and
+  the docs install from this local folder.
+- **Off until you turn them on:** the `release` station (publishes a build to the public) and the two `liaison` stations
+  (feed comments anyone can write to a model) are commented out in `lines/dev/stations.tsv`; the disk sweep leaves your own
+  Orca workspaces alone (`FACTORY_DISK_SWEEP_WORKSPACES=0`); screen captures are published only to a private repository
+  (`FACTORY_EVIDENCE_PUBLIC=0`).
+- **Harder to trick:** a verdict mark counts only when your own `gh` account wrote it; a `size:chore` label no longer merges a
+  change to a protected path; the agents' instruction files (`AGENTS.md`, `CLAUDE.md`, `.claude/`, `.codex/`, `.mcp.json`) are
+  protected paths; every push goes through the secret scan; bots are told to treat what they read as data and to tell you
+  about a security problem directly, not in a public issue.
+
+What no change here can remove: the bots run as you, with your `gh` login and your files, with no sandbox, and whatever
+is merged into the base branch of the product repository runs on this Mac within five minutes. Use a private repository,
+keep `design:ok` and the protected paths in your own hands, and set a token budget (`FACTORY_BUDGET`).
+
 ## Who you talk to
 
 You only need to talk to **Monica, the coordinator**. Tell Monica what you want in Orca. Monica questions it, writes
@@ -67,7 +97,7 @@ The repo has an **engine** shared by every line of work, and **lines**, each a p
 ## Set it up
 
 ```sh
-git clone https://github.com/ngoclinh93qt/orca-bot-factory ~/orca-bot-factory
+git clone <url of this repository> ~/orca-bot-factory          # once; main holds the reviewed code. Never pull upstream into it unread
 ~/orca-bot-factory/install.sh --line dev /path/to/your-repo   # then edit factory/config.sh and stations.tsv
 cd /path/to/your-repo
 gh auth refresh -s project && factory/bin/setup-github.sh      # labels, board, digest issue, branch protection
@@ -92,14 +122,14 @@ steps, for a repository Orca already knows.
 
 1. **This machine**: gh (signed in), jq, git, Python 3, the Orca CLI, Claude Code or Codex.
 2. **Install**: runs `install.sh` for the line you pick, and lists what the dev line still needs.
-   After an update of the plugin, a notification says the repository can follow: press **Update**, or turn on
-   **Update this repository by itself** and every later plugin update reaches the running bots with no step from you.
+   After an update of the plugin, a notification says the repository can follow: press **Update** once you have read
+   the new version. A repository never updates by itself.
 3. **Configure and test**: edit `factory/config.sh` and `factory/stations.tsv` in place (the station
    table is checked before it is saved), then run every factory test.
 4. **The bot team**: which of the nine bots Orca has, and which still need their factory soul. Orca
    lets only you create bots, so the panel gives you a prompt to paste into any bot's chat: it offers
    one card per missing bot, and you press **Create bot** on each. **Apply souls** then writes each
-   bot's SOUL.md (the old one is kept as SOUL.orig.md).
+   bot's SOUL.md (the one it replaces is kept: SOUL.orig.md the first time, SOUL.<time>.bak.md after that).
 5. **GitHub**: `setup-github.sh` (labels, board, digest issue, and branch protection on the base branch: a PR with a green gate, no force-push; set `FACTORY_PROTECT_BRANCH=0` in `config.sh` to skip).
 6. **Go live**: once `factory/` is committed and pushed, `setup-bots.sh` creates the one Nhịp
    automation, and a watch that tells you if Nhịp is ever switched off. **Pause** and **Resume** stop
@@ -149,12 +179,15 @@ press it for the list. The board is as fresh as the factory's stuck check (hourl
 than a day is ignored.
 
 ```sh
-orca plugin install ngoclinh93qt/orca-bot-factory      # then again with --approve <fingerprint>
-orca plugin open ngoclinh93qt.bot-factory --panel bot-factory
-orca plugin open ngoclinh93qt.bot-factory --panel team
+orca plugin install /path/to/orca-bot-factory          # your local clone; then again with --approve <fingerprint>
+orca plugin list                                       # shows the plugin's key
+orca plugin open <plugin-key> --panel bot-factory
+orca plugin open <plugin-key> --panel team
 ```
 
-The plugin runs this repository's scripts on your machine as you (it is a `trusted-worker`), and
+Always install from the local clone, never by `owner/repo`: this copy is not published, and by name Orca fetches the
+newest version tag from GitHub, which here is upstream code from before the review. The plugin is a `trusted-worker`: an ordinary process with no sandbox that runs this repository's
+scripts on your machine as you, with everything your account can reach, whatever its manifest lists. It
 creates nothing in Orca or on GitHub until you press a button. Its code is in `plugin/`; run its tests
 with `orca plugin test .`.
 
@@ -166,7 +199,7 @@ tokens go, a live canvas of the pipeline, and a ranked list of what to change. T
 feeds it, so it needs no setup.
 
 ```sh
-orca plugin install ngoclinh93qt/orca-bot-metrics      # then again with --approve <fingerprint>
+orca plugin install /path/to/orca-bot-metrics          # your local clone of the reviewed copy; then again with --approve <fingerprint>
 ```
 
 <a href="https://github.com/ngoclinh93qt/orca-bot-metrics"><img src="docs/images/bot-metrics.jpg" alt="Bot Metrics" width="100%"></a>

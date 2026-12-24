@@ -6,15 +6,16 @@ FACTORY_MAIN_CHECKOUT="/path/to/app"
 FACTORY_STATUS_CONTEXT="factory/checks"
 FACTORY_PROJECT_TITLE="Puff · Product Factory"
 FACTORY_MAX_ROUNDS=2          # safety: only the owner may raise it
-FACTORY_PROTECTED_PATHS="factory/ tools/dev/verify.sh .github/"   # safety: a PR touching one never reaches approved by bots alone (verdict.sh parks it for the owner); only the owner may change it
+FACTORY_PROTECTED_PATHS="factory/ tools/dev/verify.sh .github/ AGENTS.md CLAUDE.md .claude/ .codex/ .mcp.json"   # (the gate, the factory, CI, and the files every agent run obeys or loads) safety: a PR touching one never reaches approved by bots alone (verdict.sh parks it for the owner); only the owner may change it
 FACTORY_PROTECT_BRANCH="${FACTORY_PROTECT_BRANCH:-1}"      # safety: setup-github.sh protects FACTORY_BASE on GitHub (a PR with a green gate, no force-push or deletion; protect-branch.sh); only the owner may change it
 FACTORY_PROTECT_ADMINS="${FACTORY_PROTECT_ADMINS:-0}"      # 0: admins (the owner, and so the bots on the owner's gh account) may push straight to main; 1 binds them too
 FACTORY_WIP_OPUS=2
 FACTORY_WIP_SONNET=3
 FACTORY_WIP_PRS=3             # lean flow: at most this many PRs in flight (open, at a factory stage other than approved/parked)
-FACTORY_LIAISON_ISSUE=37           # the Dev ↔ Marketing liaison issue (Jared)
+FACTORY_LIAISON_ISSUE=""           # the Dev ↔ Marketing liaison issue (Jared): its number, set by the owner; empty = none (the liaison stations are off in stations.tsv)
 FACTORY_APP="Godot"                # the app QA/Reviewer record and capture (app name or pid:N); run-app.sh runs Puff in Godot
 FACTORY_EVIDENCE_BRANCH="factory-evidence"   # orphan branch holding evidence images/videos, embedded in PR comments
+FACTORY_EVIDENCE_PUBLIC="${FACTORY_EVIDENCE_PUBLIC:-0}"    # safety: evidence.sh publish pushes screen captures only to a private repository; 1 allows a public one too. Only the owner may change it
 FACTORY_QA_BATCH_SIZE=5            # small user-visible work: with this many PRs queued, QA uses them all for real in one run
 FACTORY_QA_BATCH_MAX_DAYS=3        # ...or when the oldest queued PR has waited this many days
 FACTORY_CODEX_PROBE_MIN=60       # Codex/Fable limited with no reset time: the next tier works this many minutes, then the model gets one trial run
@@ -22,7 +23,8 @@ FACTORY_WT_MAX_AGE_HOURS="${FACTORY_WT_MAX_AGE_HOURS:-3}"        # bot-cleanup.s
 FACTORY_TARGET_MAX_GB=8           # build-slot.sh: a free Rust build slot (<repo>-wt/.targets/pool.<n>, one pool for every station) is wiped for a fresh build past this many GB (a fresh lean debug build is 4.8G, measured 2026-12-07)
 FACTORY_BUILD_SLOTS=6             # build-slot.sh: build slots kept in the pool (5 build lanes + 1 check); free ones past this are removed
 FACTORY_SCHEDULER="${FACTORY_SCHEDULER:-nhip}"   # setup-bots.sh: nhip = one automation "<project> · Nhịp" dispatching every station (tick.sh, #118); stations = one automation per station (the way back)
-FACTORY_DISK_SWEEP="${FACTORY_DISK_SWEEP:-1}"   # disk-sweep.sh, started by every Nhịp tick: 0 turns it off. Removes Orca workspaces whose PR is merged/closed, idle target/ folders and idle build slots
+FACTORY_DISK_SWEEP="${FACTORY_DISK_SWEEP:-1}"   # disk-sweep.sh, started by every Nhịp tick: 0 turns it off. Empties idle build slots, removes the factory's own stale worktrees and stale QA guests
+FACTORY_DISK_SWEEP_WORKSPACES="${FACTORY_DISK_SWEEP_WORKSPACES:-0}"   # safety: 1 lets disk-sweep.sh also remove the owner's own Orca workspaces of this repository once their PR is merged/closed, and the target/ folder of open ones. Off by default: those are the owner's folders, not the factory's. Only the owner may change it
 FACTORY_DISK_SWEEP_MIN="${FACTORY_DISK_SWEEP_MIN:-60}"          # disk-sweep.sh runs at most this often (minutes)...
 FACTORY_DISK_LOW_GB="${FACTORY_DISK_LOW_GB:-40}"             # ...but every tick while the disk has less than this free; still below after a sweep: a line in nhip/error.log (Medic)
 FACTORY_DISK_WS_IDLE_HOURS="${FACTORY_DISK_WS_IDLE_HOURS:-2}"       # an Orca workspace of a merged/closed PR is removed once nothing in it changed for this long
@@ -56,4 +58,4 @@ FACTORY_BUDGET="${FACTORY_BUDGET:-}"                 # weekly token budget (budg
 FACTORY_BUDGET_MAX_AGE_H="${FACTORY_BUDGET_MAX_AGE_H:-24}"   # budget.sh: Bot Metrics' summary.json older than this is not trusted (the station runs as before)
 FACTORY_HANDOFF_IDLE_MIN="${FACTORY_HANDOFF_IDLE_MIN:-0}"   # handoff.sh (#5): a run that resumes after a pause this long (minutes; the prompt cache lives 5, or 60 with the long cache) stops and leaves a note for a fresh run; 0 = off
 FACTORY_SHARED_TARGET="target"                      # the worktree build folder shared through the build pool (build-slot.sh; Rust: target); empty = none
-FACTORY_CHAT_LANGUAGE="Vietnamese"                  # the language of the end-of-run summary sent to the owner's chat
+FACTORY_CHAT_LANGUAGE="English"                     # the language of the end-of-run summary sent to the owner's chat

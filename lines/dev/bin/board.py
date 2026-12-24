@@ -136,7 +136,9 @@ def open_issues(cfg):
 
 def queue(lane):
     # Every milestone, also when builders take one at a time: an ETA counts the work of the milestones before it.
-    r = subprocess.run(["bash", "-c", f'. "{BIN}/lib.sh"; FACTORY_ONE_MILESTONE=0 ready_issues {lane}'], capture_output=True, text=True)
+    if not re.fullmatch(r"[a-z0-9-]+", lane or ""):  # a label is free text (builder:<anything>): never pass it to a shell
+        return []
+    r = subprocess.run(["bash", "-c", '. "$1/lib.sh"; FACTORY_ONE_MILESTONE=0 ready_issues "$2"', "board", BIN, lane], capture_output=True, text=True)
     if r.returncode != 0:
         raise GhError(f"ready_issues {lane}: {r.stderr.strip()[:200]}")
     return [int(x) for x in r.stdout.split()]

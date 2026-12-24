@@ -2,9 +2,11 @@
 # Tests claim.sh (WIP under a lock) with a fake gh, on a copy of factory/ in a temp repo.
 # Run when claim.sh changes: bash factory/tests/claim-test.sh
 set -uo pipefail
+unset FACTORY_REPO_ROOT FACTORY_LEDGER_SHA FACTORY_STATE_DIR FACTORY_CLEANUP_MAIN GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 export FACTORY_LEDGER_DIRECT=1 # test this copy of factory/bin, not origin/main (ledger.sh, #195)
 src="$(cd "$(dirname "$0")/.." && pwd -P)"
-tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+tmp="$(mktemp -d)" && [ -n "$tmp" ] && [ -d "$tmp" ] || { echo "setup failed: mktemp -d" >&2; exit 2; }
+trap 'rm -rf "$tmp"' EXIT
 git init -q "$tmp/repo" && cp -R "$src" "$tmp/repo/factory"
 bin="$tmp/repo/factory/bin"
 state="$tmp/repo/.git/factory"
@@ -24,7 +26,7 @@ gh() {
 	"pr list") echo "" ;;
 	"issue list")
 		sleep "${GH_SLEEP:-0}"
-		jq -c '[.[]|select(.labels as $l|all($ARGS.positional[];. as $w|$l|index($w)))]' --args "${want[@]}" <"$FIX" | jq -r "$q" ;;
+		jq -c '[.[]|select(.labels as $l|all($ARGS.positional[];. as $w|$l|index($w)))]' --args ${want[@]+"${want[@]}"} <"$FIX" | jq -r "$q" ;;
 	"issue view") case "$*" in
 		*"--json state"*) [ "$3" != "${GH_FAIL_STATE:-}" ] || { echo "HTTP 503" >&2; return 1; }; echo OPEN ;;
 		*"--json body"*) jq -r --argjson n "$3" '.[]|select(.number==$n)|.body // ""' "$FIX" ;;
@@ -34,7 +36,7 @@ gh() {
 	"api repos/"*"/issues?"*) # issue list over REST: filter by the query's labels=a,b
 		sleep "${GH_SLEEP:-0}"
 		a="${2#*labels=}"; IFS=, read -ra want <<<"${a%%&*}"
-		jq -c '[.[]|select(.labels as $l|all($ARGS.positional[];. as $w|$l|index($w)))]' --args "${want[@]}" <"$FIX" | jq -r "$q" ;;
+		jq -c '[.[]|select(.labels as $l|all($ARGS.positional[];. as $w|$l|index($w)))]' --args ${want[@]+"${want[@]}"} <"$FIX" | jq -r "$q" ;;
 	"api -X")
 		n="$(cut -d/ -f5 <<<"$4")"
 		if [ "$3" = POST ]; then

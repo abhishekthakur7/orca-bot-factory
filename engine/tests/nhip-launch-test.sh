@@ -3,8 +3,10 @@
 # the owner's checkout. A temp origin whose tick.sh is a probe saying which version ran. No real automations.
 # Run when nhip.sh, tick.sh or bot-cleanup.sh change: bash factory/tests/nhip-launch-test.sh
 set -uo pipefail
+unset FACTORY_REPO_ROOT FACTORY_LEDGER_SHA FACTORY_STATE_DIR FACTORY_CLEANUP_MAIN GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 src="$(cd "$(dirname "$0")/.." && pwd -P)"
-tmp="$(cd "$(mktemp -d)" && pwd -P)"; trap 'rm -rf "$tmp"' EXIT
+tmp="$(mktemp -d)" && [ -n "$tmp" ] && [ -d "$tmp" ] && tmp="$(cd "$tmp" && pwd -P)" || { echo "setup failed: mktemp -d" >&2; exit 2; }
+trap 'rm -rf "$tmp"' EXIT # only after the check above: a failed mktemp must never make this delete the caller's folder
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t FACTORY_LEDGER_DIRECT=1
 gh() { echo "fake gh: $*" >&2; return 1; }; export -f gh
 fails=0
@@ -15,12 +17,12 @@ push() { # version [file content-for-config.sh] → commit on origin/main, print
 	git -C "$tmp/seed" commit -qam "$1" && git -C "$tmp/seed" push -q origin HEAD:main && git -C "$tmp/seed" rev-parse HEAD
 }
 git init -q --bare -b main "$tmp/origin.git"
-git clone -q "$tmp/origin.git" "$tmp/seed" 2>/dev/null && cp -R "$src" "$tmp/seed/factory"
+git clone -q "$tmp/origin.git" "$tmp/seed" 2>/dev/null && cp -R "$src" "$tmp/seed/factory" || { echo "setup failed: git clone" >&2; exit 2; }
 sed -i '' "s|^FACTORY_MAIN_CHECKOUT=.*|FACTORY_MAIN_CHECKOUT=\"$tmp/repo\"|" "$tmp/seed/factory/config.sh"
 good_config="$(cat "$tmp/seed/factory/config.sh")"
 git -C "$tmp/seed" add -A && git -C "$tmp/seed" commit -qm base && git -C "$tmp/seed" push -q origin HEAD:main
 v1="$(push v1)"
-git clone -q "$tmp/origin.git" "$tmp/repo"; R="$tmp/repo"; live="$R-wt/factory-live"; S="$R/.git/factory"
+git clone -q "$tmp/origin.git" "$tmp/repo" || { echo "setup failed: git clone" >&2; exit 2; }; R="$tmp/repo"; live="$R-wt/factory-live"; S="$R/.git/factory"
 L="$S/bin/nhip.sh"
 run() { "$L" "$@" 2>"$tmp/err"; }
 

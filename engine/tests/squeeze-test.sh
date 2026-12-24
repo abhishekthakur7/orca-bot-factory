@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Tests squeeze.sh with a fake Haiku (FACTORY_SQUEEZE_CMD). No network. bash factory/tests/squeeze-test.sh
 set -uo pipefail
+unset FACTORY_REPO_ROOT FACTORY_LEDGER_SHA FACTORY_STATE_DIR FACTORY_CLEANUP_MAIN GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 src="$(cd "$(dirname "$0")/.." && pwd -P)"
-T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+T="$(mktemp -d)" && [ -n "$T" ] && [ -d "$T" ] || { echo "setup failed: mktemp -d" >&2; exit 2; }
+trap 'rm -rf "$T"' EXIT
 git init -q "$T/repo" && cp -R "$src" "$T/repo/factory"
 export FACTORY_LEDGER_DIRECT=1
 S="$T/repo/factory/bin/squeeze.sh"; fails=0

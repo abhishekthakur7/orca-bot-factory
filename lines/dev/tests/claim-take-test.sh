@@ -3,15 +3,18 @@
 # same worktree reprints the unused claim, a failed take exits non-zero, and cleanup returns a claim the run left unused.
 # Run when claim.sh, bot-cleanup.sh or the builder briefs change: bash factory/tests/claim-take-test.sh
 set -uo pipefail
+unset FACTORY_REPO_ROOT FACTORY_LEDGER_SHA FACTORY_STATE_DIR FACTORY_CLEANUP_MAIN GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 export FACTORY_LEDGER_DIRECT=1
 src="$(cd "$(dirname "$0")/.." && pwd -P)"
-tmp="$(cd "$(mktemp -d)" && pwd -P)"; trap 'rm -rf "$tmp"' EXIT
+tmp="$(mktemp -d)" && [ -n "$tmp" ] && [ -d "$tmp" ] && tmp="$(cd "$tmp" && pwd -P)" || { echo "setup failed: mktemp -d" >&2; exit 2; }
+trap 'rm -rf "$tmp"' EXIT # only after the check above: a failed mktemp must never make this delete the caller's folder
 fails=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: expected '$2', got '$3'"; fails=$((fails+1)); fi; }
 
-git init -q --bare "$tmp/remote.git"
-git clone -q "$tmp/remote.git" "$tmp/repo" 2>/dev/null
-cd "$tmp/repo" && git config user.email t@t && git config user.name t && git checkout -q -b main
+git init -q --bare "$tmp/remote.git" \
+	&& git clone -q "$tmp/remote.git" "$tmp/repo" 2>/dev/null || { echo "setup failed: git init or clone" >&2; exit 2; }
+cd "$tmp/repo" && [ "$(git rev-parse --show-toplevel)" = "$tmp/repo" ] || { echo "setup failed: not inside the throwaway repo; nothing was written" >&2; exit 2; }
+git config user.email t@t && git config user.name t && git checkout -q -b main
 cp -R "$src" factory; git add -A && git commit -qm base && git push -q origin main
 runs="$tmp/repo/.git/factory/runs.jsonl"
 export FIX="$tmp/issues.json" BRANCHES="$tmp/branches" COMMENTS="$tmp/comments"
@@ -25,7 +28,7 @@ gh() {
 	case "$sub" in
 	"pr list") echo "" ;;
 	"issue list")
-		jq -c '[.[]|select(.labels as $l|all($ARGS.positional[];. as $w|$l|index($w)))]' --args "${want[@]}" <"$FIX" | jq -c 'map(.labels |= map({name:.}))' | jq -r "$q" ;;
+		jq -c '[.[]|select(.labels as $l|all($ARGS.positional[];. as $w|$l|index($w)))]' --args ${want[@]+"${want[@]}"} <"$FIX" | jq -c 'map(.labels |= map({name:.}))' | jq -r "$q" ;;
 	"issue view") case "$*" in
 		*"--json body"*) echo "" ;;
 		*"--json state"*) echo OPEN ;;
@@ -35,7 +38,7 @@ gh() {
 	"issue comment"|"pr comment") echo "$1#$3 ${*: -1}" >>"$COMMENTS" ;;
 	"api repos/"*"/issues?"*)
 		a="${2#*labels=}"; IFS=, read -ra want <<<"${a%%&*}"
-		jq -c '[.[]|select(.labels as $l|all($ARGS.positional[];. as $w|$l|index($w)))]' --args "${want[@]}" <"$FIX" | jq -r "$q" ;;
+		jq -c '[.[]|select(.labels as $l|all($ARGS.positional[];. as $w|$l|index($w)))]' --args ${want[@]+"${want[@]}"} <"$FIX" | jq -r "$q" ;;
 	"api repos/"*"/git/matching-refs/heads/"*) { grep "^${2#*/matching-refs/heads/}" "$BRANCHES" || true; } | jq -R '{ref:("refs/heads/"+.), object:{sha:"x"}}' | jq -s . | jq -r "${q:-.}" ;;
 	"api -X")
 		n="$(cut -d/ -f5 <<<"$4")"

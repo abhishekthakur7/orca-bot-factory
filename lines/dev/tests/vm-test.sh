@@ -2,9 +2,11 @@
 # Tests vm.sh (the macOS QA guest driver) with a fake tart and ssh. No real VM is started.
 # Run when vm.sh changes: bash factory/tests/vm-test.sh
 set -uo pipefail
+unset FACTORY_REPO_ROOT FACTORY_LEDGER_SHA FACTORY_STATE_DIR FACTORY_CLEANUP_MAIN GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 export FACTORY_LEDGER_DIRECT=1
 src="$(cd "$(dirname "$0")/.." && pwd -P)"
-export T; T="$(mktemp -d)"; trap 'pkill -f "$T/tart" 2>/dev/null; rm -rf "$T"' EXIT
+export T; T="$(mktemp -d)" && [ -n "$T" ] && [ -d "$T" ] || { echo "setup failed: mktemp -d" >&2; exit 2; }
+trap 'pkill -f "$T/tart" 2>/dev/null; rm -rf "$T"' EXIT # only after the check above: with an empty $T the pattern is "/tart", every real guest
 git init -q "$T/repo" && cp -R "$src" "$T/repo/factory"
 vm="$T/repo/factory/bin/vm.sh"
 mkdir -p "$T/vms"
@@ -43,6 +45,9 @@ exit 0
 EOF
 chmod +x "$T/tart" "$T/ssh"
 export FACTORY_TART="$T/tart" FACTORY_VM_SSH="$T/ssh" FACTORY_VM_IMAGE=tart-qa27 FACTORY_VM_MAX=1 FACTORY_VM_BOOT_WAIT=3
+# The fakes also in the temp config: lib.sh sources config.sh after the environment, so a plain FACTORY_TART or FACTORY_VM_SSH
+# the owner set there would win, and `vm.sh down` below would then reach real guests.
+printf '\nFACTORY_TART="%s" FACTORY_VM_SSH="%s" FACTORY_VM_IMAGE=tart-qa27\n' "$T/tart" "$T/ssh" >>"$T/repo/factory/config.sh"
 
 # up_prints_ip: a free guest is cloned, started headless, and named with its IP once SSH answers.
 out="$("$vm" up 2>/dev/null)"; rc=$?

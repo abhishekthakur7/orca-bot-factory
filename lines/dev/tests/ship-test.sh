@@ -3,10 +3,13 @@
 # the merge is pinned to the SHA that passed the gate; if HEAD changes midway, no merge.
 # Run when ship.sh or verdict.sh's verdict mark changes: bash factory/tests/ship-test.sh
 set -uo pipefail
+unset FACTORY_REPO_ROOT FACTORY_LEDGER_SHA FACTORY_STATE_DIR FACTORY_CLEANUP_MAIN GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 export FACTORY_LEDGER_DIRECT=1 # test this copy of factory/bin, not origin/main (ledger.sh, #195)
 src="$(cd "$(dirname "$0")/.." && pwd -P)"
-tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+tmp="$(mktemp -d)" && [ -n "$tmp" ] && [ -d "$tmp" ] || { echo "setup failed: mktemp -d" >&2; exit 2; }
+trap 'rm -rf "$tmp"' EXIT
 git init -q "$tmp/repo" && cp -R "$src" "$tmp/repo/factory"
+echo "FACTORY_MAIN_CHECKOUT=\"$tmp/repo\"" >>"$tmp/repo/factory/config.sh" # ship.sh ends with a git fetch there
 bin="$tmp/repo/factory/bin"
 export LOG="$tmp/calls.log" HEAD_FILE="$tmp/head" LABELS_FILE="$tmp/labels" COMMENTS_FILE="$tmp/comments" ISSUE_LABELS="$tmp/issuelabels"
 : >"$ISSUE_LABELS"

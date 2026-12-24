@@ -2,8 +2,10 @@
 # Tests memory-check.sh (#7): project-specific lines in the bots' shared memory are flagged, project folders are not read.
 #   bash factory/tests/memory-check-test.sh
 set -uo pipefail
+unset FACTORY_REPO_ROOT FACTORY_LEDGER_SHA FACTORY_STATE_DIR FACTORY_CLEANUP_MAIN GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 src="$(cd "$(dirname "$0")/.." && pwd -P)"
-T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+T="$(mktemp -d)" && [ -n "$T" ] && [ -d "$T" ] || { echo "setup failed: mktemp -d" >&2; exit 2; }
+trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/factory" && cp -R "$src/bin" "$T/factory/bin"
 printf 'FACTORY_REPO="acme/puff-app"\nFACTORY_MAIN_CHECKOUT="/Users/me/code/puff"\n' >"$T/factory/config.sh"
 export FACTORY_BOTS_DIR="$T/bots"

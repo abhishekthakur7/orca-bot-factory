@@ -6,8 +6,8 @@ here="$(cd "$(dirname "$0")" && pwd -P)"
 lines=("$@"); [ ${#lines[@]} -gt 0 ] || for d in "$here"/lines/*/; do lines+=("$(basename "$d")"); done
 fail=0
 for line in "${lines[@]}"; do
-	tmp="$(mktemp -d)"
-	git -C "$tmp" init -q
+	tmp="$(mktemp -d)" && [ -n "$tmp" ] && [ -d "$tmp" ] || { echo "setup failed: mktemp -d" >&2; exit 2; } # never git init or rm -rf with an empty path
+	git -C "$tmp" init -q || { echo "setup failed: git init" >&2; exit 2; }
 	"$here/install.sh" --line "$line" "$tmp" >/dev/null || { echo "FAIL install $line"; fail=1; continue; }
 	for t in "$tmp"/factory/tests/*-test.sh "$tmp"/factory/tests/*_test.py; do
 		[ -f "$t" ] || continue

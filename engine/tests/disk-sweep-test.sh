@@ -2,17 +2,21 @@
 # Tests disk-sweep.sh on a temp repo with a fake orca (worktree list/rm) and a fake gh (PR state per branch). No network.
 # Run when disk-sweep.sh changes: bash factory/tests/disk-sweep-test.sh
 set -uo pipefail
+unset FACTORY_REPO_ROOT FACTORY_LEDGER_SHA FACTORY_STATE_DIR FACTORY_CLEANUP_MAIN GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 export FACTORY_LEDGER_DIRECT=1
 src="$(cd "$(dirname "$0")/.." && pwd -P)"
-export T; T="$(cd "$(mktemp -d)" && pwd -P)"; trap 'kill ${busy_pid:-} ${busy2_pid:-} ${lock_pid:-} 2>/dev/null; wait 2>/dev/null; rm -rf "$T"' EXIT
+export T; T="$(mktemp -d)" && [ -n "$T" ] && [ -d "$T" ] && T="$(cd "$T" && pwd -P)" || { echo "setup failed: mktemp -d" >&2; exit 2; }
+trap 'kill ${busy_pid:-} ${busy2_pid:-} ${lock_pid:-} 2>/dev/null; wait 2>/dev/null; rm -rf "$T"' EXIT # only after the check above: a failed mktemp must never make this delete the caller's folder
+export TART=/usr/bin/false TART_HOME="$T/tart" # no sweep here may reach the real tart guests; the fake tart comes with its tests below
 fails=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: expected '$2', got '$3'"; fails=$((fails + 1)); fi; }
 exists() { [ -e "$1" ] && echo kept || echo gone; }
 old() { find "$1" -exec touch -h -t "$(date -v-30H +%Y%m%d%H%M)" {} +; } # nothing changed for 30 hours
 
-git init -q --bare "$T/remote.git"
-git clone -q "$T/remote.git" "$T/repo" 2>/dev/null
-cd "$T/repo" && git config user.email t@t && git config user.name t && git checkout -q -b main
+git init -q --bare "$T/remote.git" \
+	&& git clone -q "$T/remote.git" "$T/repo" 2>/dev/null || { echo "setup failed: git init or clone" >&2; exit 2; }
+cd "$T/repo" && [ "$(git rev-parse --show-toplevel)" = "$T/repo" ] || { echo "setup failed: not inside the throwaway repo; nothing was written" >&2; exit 2; }
+git config user.email t@t && git config user.name t && git checkout -q -b main
 cp -R "$src" factory; echo /target >.gitignore; git add -A && git commit -qm base && git push -q origin main
 echo "FACTORY_MAIN_CHECKOUT=\"$T/repo\"" >>factory/config.sh
 M="$T/repo"; S="$M/.git/factory"; runs="$S/runs.jsonl"; bin="$M/factory/bin"
@@ -76,6 +80,13 @@ sleep 1
 # Off switch and dry run change nothing.
 FACTORY_DISK_SWEEP=0 bash "$bin/disk-sweep.sh" --now >/dev/null 2>&1
 check "FACTORY_DISK_SWEEP=0: nothing removed" kept "$(exists "$WS/merged")"
+# The owner's own Orca workspaces are swept only when the owner asks (FACTORY_DISK_SWEEP_WORKSPACES=1); off by default.
+out="$(bash "$bin/disk-sweep.sh" --dry-run 2>&1)"
+check "workspaces off by default: none would be removed" 0 "$(grep -c -e "would remove workspace" -e "would remove unused build" <<<"$out")"
+check "...build slots are still swept" 1 "$(grep -c "would empty build slot qa (" <<<"$out")"
+FACTORY_DISK_LOW_GB=0 bash "$bin/disk-sweep.sh" --dry-run >/dev/null 2>&1
+check "...and nothing of the owner's is touched" "kept kept" "$(exists "$WS/merged") $(exists "$WS/open-old/target/debug/big")"
+export FACTORY_DISK_SWEEP_WORKSPACES=1
 out="$(bash "$bin/disk-sweep.sh" --dry-run 2>&1)"
 check "dry run: nothing removed" "kept kept" "$(exists "$WS/merged") $(exists "$TG/qa/debug")"
 check "dry run: says what it would remove" 1 "$(grep -c "would remove workspace merged" <<<"$out")"

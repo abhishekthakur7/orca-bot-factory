@@ -16,7 +16,8 @@ const LAST_REPO = 'lastRepo'
 const BOT_MODELS = 'botModels'
 /** Storage: repository state folder -> keys of the items told and still waiting. */
 const TOLD = 'told'
-/** Storage: repository state folders whose factory follows the plugin's version. Off until the owner turns it on. */
+/** Storage: repository state folders that an earlier version let follow the plugin's version by itself. No longer read:
+ *  see `autoRepos`. Kept only so `update.auto` can empty it. */
 const AUTO = 'autoUpdate'
 /** Storage: repository state folder -> the plugin version already offered or tried there. */
 const OFFERED = 'offered'
@@ -92,10 +93,9 @@ export function activateWith(orca: OrcaWorkerApi, env: Env, firstLookMs = FIRST_
     await orca.host.call('statusBar.update', { id: 'needs-you', visible: count > 0, text: `${count} need${count === 1 ? 's' : ''} you`, tone: 'warning', tooltip: 'Bot Factory: issues waiting for design:ok and stuck work' })
     return all
   }
-  const autoRepos = async (): Promise<string[]> => {
-    const v = await orca.storage.get(AUTO)
-    return Array.isArray(v) ? (v as string[]) : []
-  }
+  /** No repository updates by itself. A plugin update would otherwise push its new factory to the repository's base
+   *  branch, where the bots run it within minutes, before anybody has read it. The owner is told once and presses Update. */
+  const autoRepos = async (): Promise<string[]> => []
   const begin = (repo: string, kind: JobKind, line?: string, onDone?: (j: Job) => void): Job => {
     const job = startJob(env, kind, repo, (j) => {
       jobs.set(j.id, j)
@@ -165,13 +165,10 @@ export function activateWith(orca: OrcaWorkerApi, env: Env, firstLookMs = FIRST_
   })
 
   orca.panels.handle('update.auto', async ({ repo, on }) => {
-    const info = await repoArg(repo)
-    if (on && !info.installed?.managed) throw bad('this repository has no factory installed by Bot Factory')
-    const state = (await stateDir(repo))!
-    const rest = (await autoRepos()).filter((s) => s !== state)
-    await orca.storage.set(AUTO, on ? [...rest, state] : rest)
-    if (on) void followOnce().catch((e) => orca.log(`looking for a factory update failed: ${e instanceof Error ? e.message : String(e)}`))
-    return { auto: Boolean(on) }
+    await repoArg(repo)
+    if (on) throw bad('updating by itself is turned off in this copy: read the new version, then press Update')
+    await orca.storage.set(AUTO, [])
+    return { auto: false }
   })
 
   orca.panels.handle('checks.get', async () => ({ checks: await checks(env) }))

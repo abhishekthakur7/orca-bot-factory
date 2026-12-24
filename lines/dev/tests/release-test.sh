@@ -4,21 +4,32 @@
 # checks, pushes to itch, tags, smokes the DMG in the QA guest and pushes the previous build back when the smoke is red.
 # Run when has-release.sh or ship-release.sh change: bash factory/tests/release-test.sh
 set -uo pipefail
+unset FACTORY_REPO_ROOT FACTORY_LEDGER_SHA FACTORY_STATE_DIR FACTORY_CLEANUP_MAIN GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 export FACTORY_LEDGER_DIRECT=1
 src="$(cd "$(dirname "$0")/.." && pwd -P)"
-export T; T="$(mktemp -d)"; T="$(cd "$T" && pwd -P)"; trap 'rm -rf "$T"' EXIT
+export T; T="$(mktemp -d)" && [ -n "$T" ] && [ -d "$T" ] && T="$(cd "$T" && pwd -P)" || { echo "setup failed: mktemp -d" >&2; exit 2; }
+trap 'rm -rf "$T"' EXIT # only after the check above: a failed mktemp must never make this delete the caller's folder
 fails=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: expected '$2', got '$3'"; fails=$((fails+1)); fi; }
 g() { git -C "$T/repo" -c user.name=t -c user.email=t@t "$@"; }
 
 # A repo with an origin: main at v0.1.2, then one hotfix commit (PR #50).
-git init -q --bare "$T/origin.git"
-git init -q -b main "$T/repo"; cp -R "$src" "$T/repo/factory"; mkdir -p "$T/repo/body/godot"
+git init -q --bare "$T/origin.git" && git init -q -b main "$T/repo" || { echo "setup failed: git init" >&2; exit 2; }
+cp -R "$src" "$T/repo/factory"; mkdir -p "$T/repo/body/godot"
+# The fakes made below, also in the temp config: lib.sh sources config.sh after the environment, so a plain value the owner set
+# there (the real butler, the real channel) would win. Not FACTORY_SMOKE_UP_WAIT: one test sets its own on the command line.
+cat >>"$T/repo/factory/config.sh" <<EOF
+
+FACTORY_EXPORT="$T/bin/export" FACTORY_PACKAGE="$T/bin/package" FACTORY_CHECK_RELEASE="$T/bin/checkrel"
+FACTORY_BUTLER="$T/bin/butler" FACTORY_HDIUTIL="$T/bin/hdiutil" FACTORY_VM="$T/bin/vm" FACTORY_ITCH_TARGET=acme/app:mac
+FACTORY_DEVELOPER_ID="Developer ID Application: Test" FACTORY_RELEASE_SINCE=2026-12-07 FACTORY_SMOKE_SECS=2
+FACTORY_KOKORO_DIR="$T/none" FACTORY_SMOKE_UP_POLL=1
+EOF
 printf 'application/short_version="0.1.2"\napplication/version="0.1.2"\napplication/file_version="0.1.2.0"\napplication/product_version="0.1.2.0"\n' >"$T/repo/body/godot/export_presets.cfg"
 g add -A; g commit -qm base; g tag v0.1.2
 echo fix >"$T/repo/fix.txt"; g add fix.txt; g commit -qm "Fix sign-in (#50)"; FIX="$(g rev-parse HEAD)"
 g remote add origin "$T/origin.git"; g push -q origin main --tags
-cd "$T/repo"
+cd "$T/repo" && [ "$(git rev-parse --show-toplevel)" = "$T/repo" ] || { echo "setup failed: not inside the throwaway repo; nothing was written" >&2; exit 2; }
 S="$T/repo/.git/factory"; mkdir -p "$S/logs"
 
 # Fakes. Each logs its arguments; FAKE_* variables pick the failures.

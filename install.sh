@@ -23,6 +23,8 @@ src="$here/lines/$line"
 dest="$(cd "$dest" && pwd -P)"
 git -C "$dest" rev-parse --git-dir >/dev/null 2>&1 || { echo "install.sh: $dest is not a git repository" >&2; exit 2; }
 f="$dest/factory"
+# factory/ must be a real folder of this repository: through a link, the copies and the `rm -rf` below would land somewhere else.
+[ ! -L "$f" ] || { echo "install.sh: $f is a symbolic link; remove it or make it a real folder first" >&2; exit 2; }
 mkdir -p "$f/bin" "$f/tests"
 
 # 1. Code: engine first, then the line (a line may replace an engine script on purpose).
@@ -65,20 +67,26 @@ mv "$record.tmp" "$record"
 # 3. A fresh config.sh points at this repo.
 if [ "$fresh_config" = 1 ]; then
 	url="$(git -C "$dest" remote get-url origin 2>/dev/null || true)"
-	slug="$(sed -E 's#^(git@github\.com:|https://github\.com/)##; s#\.git$##' <<<"$url")"
+	# <owner>/<repo> only: the scheme, any "user:token@" and the host are cut off, so a token kept in the remote URL never
+	# reaches config.sh (a file that is committed). Anything that is not a plain <owner>/<repo> afterwards is not written.
+	slug="$(sed -E 's#^[A-Za-z][A-Za-z0-9+.-]*://([^/@]*@)?[^/]+/##; s#^[^@/:]*@[^:/]+:##; s#\.git$##; s#/+$##' <<<"$url")"
+	[[ "$slug" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { [ -z "$url" ] || echo "install.sh: could not read <owner>/<repo> from the origin URL; set FACTORY_REPO and FACTORY_OWNER in factory/config.sh yourself" >&2; slug=""; }
 	base="$(git -C "$dest" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##' || true)"
 	set_cfg() { # key value
 		python3 -I - "$f/config.sh" "$1" "$2" <<'PY'
 import re, sys
 p, k, v = sys.argv[1:]
+# config.sh is sourced by every script: a value with a quote, $, backtick, backslash or line break would run as shell there.
+if re.search(r'["$`\\\n\r]', v):
+    sys.exit(f"install.sh: {k} not set: the value has a character that is not safe in config.sh (one of \" $ ` \\); set it by hand")
 s = open(p, encoding="utf-8").read()
-s = re.sub(rf'^{k}="[^"]*"', f'{k}="{v}"', s, count=1, flags=re.M)
+s = re.sub(rf'^{k}="[^"]*"', lambda m: f'{k}="{v}"', s, count=1, flags=re.M)
 open(p, "w", encoding="utf-8").write(s)
 PY
 	}
 	case "$slug" in */*) set_cfg FACTORY_REPO "$slug"; set_cfg FACTORY_OWNER "${slug%%/*}" ;; esac
-	[ -z "$base" ] || set_cfg FACTORY_BASE "$base"
-	set_cfg FACTORY_MAIN_CHECKOUT "$dest"
+	[[ ! "$base" =~ ^[A-Za-z0-9._/-]+$ ]] || set_cfg FACTORY_BASE "$base"
+	set_cfg FACTORY_MAIN_CHECKOUT "$dest" || echo "install.sh: set FACTORY_MAIN_CHECKOUT in factory/config.sh yourself" >&2
 fi
 
 version="$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' "$here/orca-plugin.json" | head -1)"

@@ -32,7 +32,7 @@ test('says schedules in words', () => {
 })
 
 test('checks the bot, the model chain and the effort of a row', () => {
-  const row = (chain: string, effort = 'high', bot = 'Gilfoyle') => ['k', bot, 'n', chain, effort, '*/5 * * * *', '10', '-', 'checker', '-']
+  const row = (chain: string, effort = 'high', bot = 'Gilfoyle') => ['k', bot, 'n', chain, effort, '*/5 * * * *', '10', '-', 'checker', chain === 'script:-' ? 'ship.sh' : '-']
   const team = ['Gilfoyle', 'Big Head']
   assert.deepEqual(rowProblems(row('fable:claude-fable-5-2,opus:opus'), team), [])
   assert.deepEqual(rowProblems(row('script:-', '-'), team), [])
@@ -44,6 +44,15 @@ test('checks the bot, the model chain and the effort of a row', () => {
   assert.deepEqual(rowProblems(row('opus:opus', 'high', 'big head'), team), [])
   assert.equal(parseChain('opus:opus, sonnet:sonnet'), null)
   assert.deepEqual(rowProblems(row('opus:opus,omp:anthropic/claude-opus-5-5'), team), [])
+  // The cells tick.sh turns into file names, commands and arithmetic take plain names and numbers only.
+  const cells = (over: Record<number, string>, chain = 'opus:opus', effort = 'high') => row(chain, effort).map((v, i) => over[i] ?? v)
+  assert.match(rowProblems(cells({ 0: '../x' }), team)[0], /key "\.\.\/x" must be a plain name/)
+  assert.match(rowProblems(cells({ 6: '10*60' }), team)[0], /grace "10\*60" must be a number/)
+  assert.match(rowProblems(cells({ 7: '../../../bin/sh -c id' }), team)[0], /precheck .* without a path/)
+  assert.deepEqual(rowProblems(cells({ 7: 'solo.sh check next-pr.sh check small' }), team), [])
+  assert.match(rowProblems(cells({ 8: 'a;b' }), team)[0], /section "a;b"/)
+  assert.match(rowProblems(cells({ 9: '../x.sh' }, 'script:-', '-'), team)[0], /task .* without a path/)
+  assert.match(rowProblems(cells({ 9: '-' }, 'script:-', '-'), team)[0], /task "-" of a script station/)
   assert.deepEqual(parseChain('omp:anthropic/claude-opus-5-5'), [{ label: 'omp', model: 'anthropic/claude-opus-5-5' }])
 })
 

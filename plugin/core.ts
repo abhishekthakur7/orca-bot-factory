@@ -324,7 +324,8 @@ export function botPrompt(env: Env, names?: string[]): string {
   ].join('\n')
 }
 
-/** Copies the factory soul over each existing bot's SOUL.md (the old one kept once as SOUL.orig.md). */
+/** Copies the factory soul over each existing bot's SOUL.md. The one it replaces is always kept: the first as
+ *  SOUL.orig.md, a later one (edited by the owner since) as SOUL.<time>.bak.md. */
 export function applySouls(env: Env): { applied: string[]; skipped: string[] } {
   const applied: string[] = []
   const skipped: string[] = []
@@ -335,8 +336,8 @@ export function applySouls(env: Env): { applied: string[]; skipped: string[] } {
     }
     if (b.soul === 'factory') continue
     const target = path.join(b.home, 'SOUL.md')
-    const keep = path.join(b.home, 'SOUL.orig.md')
-    if (fs.existsSync(target) && !fs.existsSync(keep)) fs.copyFileSync(target, keep)
+    const orig = path.join(b.home, 'SOUL.orig.md')
+    if (fs.existsSync(target)) fs.copyFileSync(target, fs.existsSync(orig) ? path.join(b.home, `SOUL.${Date.now()}.bak.md`) : orig)
     fs.copyFileSync(path.join(env.src, 'bots', b.folder, 'SOUL.md'), target)
     applied.push(b.name)
   }
@@ -397,7 +398,7 @@ export function jobCommand(env: Env, kind: JobKind, repo: string, line = 'dev'):
     case 'update':
       return ['bash', [path.join(env.src, 'update.sh'), repo], repo]
     case 'tests':
-      return ['bash', ['-c', 'fail=0; for t in factory/tests/*-test.sh; do if bash "$t" >/tmp/bf-test.$$ 2>&1; then echo "ok   $(basename "$t")"; else echo "FAIL $(basename "$t")"; tail -8 /tmp/bf-test.$$ | sed "s/^/     /"; fail=1; fi; done; rm -f /tmp/bf-test.$$; exit $fail'], repo]
+      return ['bash', ['-c', 'out="$(mktemp)" && [ -n "$out" ] || exit 1; fail=0; for t in factory/tests/*-test.sh; do if bash "$t" >"$out" 2>&1; then echo "ok   $(basename "$t")"; else echo "FAIL $(basename "$t")"; tail -8 "$out" | sed "s/^/     /"; fail=1; fi; done; rm -f "$out"; exit $fail'], repo]
     case 'github':
       return ['bash', [path.join(repo, 'factory', 'bin', 'setup-github.sh')], repo]
     case 'golive':
@@ -408,7 +409,8 @@ export function jobCommand(env: Env, kind: JobKind, repo: string, line = 'dev'):
 export function startJob(env: Env, kind: JobKind, repo: string, onChange: (j: Job) => void, line?: string): Job {
   const [cmd, args, cwd] = jobCommand(env, kind, repo, line)
   const job: Job = { id: `${kind}-${Date.now().toString(36)}`, kind, repo, started: Date.now(), done: false, code: null, out: `$ ${[cmd, ...args].map((a) => (/\s/.test(a) ? q(a) : a)).join(' ')}\n` }
-  const p = spawn(cmd, args, { cwd, env: { ...process.env, PATH, ORCA: env.orca } })
+  // HOME is the env's own: the same folder in real use, and a test's throwaway home never lets a script reach the real one.
+  const p = spawn(cmd, args, { cwd, env: { ...process.env, PATH, ORCA: env.orca, HOME: env.home } })
   let timer: NodeJS.Timeout | null = null
   const tell = () => {
     if (timer) return

@@ -151,6 +151,10 @@ shot)
 say)
 	name="${1:?name}" wav="${2:?file.wav}"; [ -f "$wav" ] || infra "no file $wav"
 	rsh "$name" "cat > /tmp/say.wav && afplay /tmp/say.wav" <"$wav" || infra "could not play $wav in $name" ;;
-down) cleanup "${1:?name}" ;;
+down)
+	# Only a guest `vm.sh up` made (<image>-<n>): any other name is one of the owner's own virtual machines, never deleted here.
+	name="${1:?name}"
+	case "$name" in "$IMAGE"-[0-9]*) case "${name#"$IMAGE"-}" in *[!0-9]*) die "vm.sh down: $name is not a guest of this script ($IMAGE-<n>)" ;; esac ;; *) die "vm.sh down: $name is not a guest of this script ($IMAGE-<n>)" ;; esac
+	cleanup "$name" ;;
 *) die "usage: vm.sh up|install|launch|menu|fill|press|key|type|see|log|shot|say|down" ;;
 esac

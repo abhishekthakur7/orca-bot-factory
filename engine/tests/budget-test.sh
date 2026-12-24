@@ -2,8 +2,10 @@
 # Tests budget.sh (#3): the weekly token budget read from Bot Metrics' summary.json. No network.
 #   bash factory/tests/budget-test.sh
 set -uo pipefail
+unset FACTORY_REPO_ROOT FACTORY_LEDGER_SHA FACTORY_STATE_DIR FACTORY_CLEANUP_MAIN GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 bin="$(cd "$(dirname "$0")/../bin" && pwd -P)"
-T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+T="$(mktemp -d)" && [ -n "$T" ] && [ -d "$T" ] || { echo "setup failed: mktemp -d" >&2; exit 2; }
+trap 'rm -rf "$T"' EXIT
 export FACTORY_BUDGET_FILE="$T/summary.json" BUDGET_NOW=1797380400 FACTORY_BUDGET_MAX_AGE_H=24
 fails=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: expected '$2', got '$3'"; fails=$((fails + 1)); fi; }
