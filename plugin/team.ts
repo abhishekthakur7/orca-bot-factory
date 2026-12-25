@@ -3,8 +3,11 @@
 // core.ts reads and writes the file.
 
 /** Model labels the scheduler knows (tick.sh): `codex` runs on Codex, `omp` on OMP (an Anthropic API key, e.g.
- *  `omp:anthropic/claude-opus-5-5`), every other label on Claude Code. */
-export const MODEL_LABELS = ['opus', 'sonnet', 'haiku', 'fable', 'codex', 'omp'] as const
+ *  `omp:anthropic/claude-opus-5-5`), `cursor` on the Cursor CLI (Cursor's own model ids, e.g. `cursor:auto`), every
+ *  other label on Claude Code. */
+export const MODEL_LABELS = ['opus', 'sonnet', 'haiku', 'fable', 'codex', 'omp', 'cursor'] as const
+/** A Cursor model id, from `orca agent models --agent cursor`: `auto`, `composer-2.5`, `claude-opus-5-6`. */
+const CURSOR_MODEL = /^[A-Za-z0-9][A-Za-z0-9.-]*$/
 /** Efforts `orca automations create --effort` takes; `-` for a script station. */
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 /** Where a station works, left to right, then the scheduled jobs beside the line. */
@@ -111,6 +114,10 @@ export function rowProblems(c: string[], bots?: readonly string[]): string[] {
   if (bots && !bots.some((b) => b.toLowerCase() === bot.toLowerCase())) out.push(`bot ${bot} is not in the team (bots/team.json)`)
   const links = parseChain(chain)
   if (!links) out.push(`model chain "${chain}" needs label:model pairs separated by commas, labels from ${MODEL_LABELS.join(', ')} (or script:-)`)
+  for (const l of links ?? []) if (l.label === 'cursor' && !CURSOR_MODEL.test(l.model)) out.push(`Cursor model "${l.model}" must be auto or a model id of letters, digits, . and -`)
+  // The same link twice never helps: when it is out, so is its copy; and the older scheduler mode would start both at once.
+  const twice = (links ?? []).map((l) => `${l.label}:${l.model}`).filter((t, i, all) => all.indexOf(t) !== i)
+  if (twice.length) out.push(`model chain "${chain}" names ${[...new Set(twice)].join(', ')} twice`)
   if (chain === 'script:-' ? effort !== '-' : !(EFFORTS as readonly string[]).includes(effort))
     out.push(chain === 'script:-' ? `a script station takes effort -, not ${effort}` : `effort "${effort}" is not one of ${EFFORTS.join(', ')}`)
   return out

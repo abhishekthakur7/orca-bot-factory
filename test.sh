@@ -3,6 +3,7 @@
 #   ./test.sh [line...]   (default: every line in lines/)
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd -P)"
+export FACTORY_SRC="$here" # cursor-rules-test.sh checks a file that is not installed
 lines=("$@"); [ ${#lines[@]} -gt 0 ] || for d in "$here"/lines/*/; do lines+=("$(basename "$d")"); done
 fail=0
 for line in "${lines[@]}"; do

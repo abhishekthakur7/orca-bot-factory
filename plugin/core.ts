@@ -39,11 +39,13 @@ const read = (f: string) => {
   }
 }
 
-/** Runs a short command; never throws. */
-export function run(cmd: string, args: string[], cwd?: string, timeoutMs = 15_000): Promise<{ code: number; out: string }> {
+/** Runs a short command; never throws. Code 127: no such command; 124: stopped (too slow, too much output). `signal` is
+ *  what stops it: SIGKILL for a program that may ignore SIGTERM, which would otherwise be waited for. */
+export function run(cmd: string, args: string[], cwd?: string, timeoutMs = 15_000, signal: NodeJS.Signals = 'SIGTERM'): Promise<{ code: number; out: string }> {
   return new Promise((resolve) => {
-    execFile(cmd, args, { cwd, timeout: timeoutMs, env: { ...process.env, PATH }, maxBuffer: 4 << 20 }, (err, stdout, stderr) => {
-      const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? ((err as { code: number }).code) : 127) : 0
+    execFile(cmd, args, { cwd, timeout: timeoutMs, killSignal: signal, env: { ...process.env, PATH }, maxBuffer: 4 << 20 }, (err, stdout, stderr) => {
+      const c = (err as { code?: unknown } | null)?.code
+      const code = err ? (typeof c === 'number' ? c : c === 'ENOENT' ? 127 : 124) : 0
       resolve({ code, out: (String(stdout) + String(stderr)).trim() })
     })
   })
@@ -134,9 +136,43 @@ export const updateReady = (info: RepoInfo, version: string) => info.ok && info.
 
 export type Check = { id: string; label: string; ok: boolean; detail: string; fix?: string; optional?: boolean }
 
-export async function checks(env: Env): Promise<Check[]> {
-  const has = async (cmd: string, args: string[]) => run(cmd, args)
-  const [gh, auth, jq, git, py, orca, claude, codex] = await Promise.all([
+/** Cursor prints a date-style version. The name `agent` can belong to another tool, so only this shape counts as Cursor. */
+const CURSOR_VERSION = /^\d{4}\.\d{2}\.\d{2}-[0-9a-f]+$/
+
+/** The Cursor CLI's row. Its installer puts one program in ~/.local/bin under two names: `agent`, which people type, and
+ *  `cursor-agent`, which Orca starts. The PATH Orca was started with often lacks that folder, so it is looked at too (as
+ *  Orca and cursor-limited.sh do). Of what the CLI prints only the version gets out: `status` names the account's email. */
+async function cursorCheck(env: Env, exec: typeof run): Promise<Check> {
+  const row = { id: 'cursor', label: 'Cursor CLI', optional: true }
+  const places = (name: string) => [name, path.join(env.home, '.local', 'bin', name)]
+  const ask = async (cmd: string) => {
+    const r = await exec(cmd, ['--version'], undefined, 10_000, 'SIGKILL')
+    const line = r.out.split('\n')[0].trim()
+    return { code: r.code, version: !r.code && CURSOR_VERSION.test(line) ? line : null }
+  }
+  for (const cmd of places('cursor-agent')) {
+    const { code, version } = await ask(cmd)
+    if (code === 127) continue
+    if (!version) return { ...row, ok: false, detail: 'found, but cursor-agent --version did not work', fix: "Run Cursor's installer again" }
+    const s = await exec(cmd, ['status'], undefined, 5_000, 'SIGKILL')
+    const signedIn = !s.code && s.out.includes('Logged in')
+    return { ...row, ok: signedIn, detail: `${version}, ${signedIn ? 'signed in' : 'not signed in or unknown'}`, fix: 'Run agent login, then agent status' }
+  }
+  for (const cmd of places('agent')) {
+    const { version } = await ask(cmd)
+    if (version)
+      return {
+        ...row, ok: false, detail: `${version}, installed as agent only. Orca starts it as cursor-agent, so bots cannot use it yet`,
+        fix: "Run Cursor's installer again, or link the name cursor-agent to it in ~/.local/bin"
+      }
+  }
+  return { ...row, ok: false, detail: 'not installed (cursor: links are skipped until it is)', fix: 'Install the Cursor CLI, then run agent login' }
+}
+
+/** `exec` runs the commands (tests pass their own). */
+export async function checks(env: Env, exec: typeof run = run): Promise<Check[]> {
+  const has = async (cmd: string, args: string[]) => exec(cmd, args)
+  const [gh, auth, jq, git, py, orca, claude, codex, cursor] = await Promise.all([
     has('gh', ['--version']),
     has('gh', ['auth', 'status']),
     has('jq', ['--version']),
@@ -144,7 +180,8 @@ export async function checks(env: Env): Promise<Check[]> {
     has('python3', ['--version']),
     has(env.orca, ['status', '--json']),
     has('claude', ['--version']),
-    has('codex', ['--version'])
+    has('codex', ['--version']),
+    cursorCheck(env, exec)
   ])
   const first = (s: string) => s.split('\n')[0].slice(0, 120)
   return [
@@ -155,7 +192,8 @@ export async function checks(env: Env): Promise<Check[]> {
     { id: 'python3', label: 'Python 3', ok: !py.code, detail: py.code ? 'not found' : first(py.out), fix: 'xcode-select --install' },
     { id: 'orca', label: 'Orca CLI', ok: !orca.code, detail: orca.code ? 'cannot reach Orca' : env.orca, fix: 'Keep Orca open; the CLI is in Orca.app/Contents/Resources/bin' },
     { id: 'claude', label: 'Claude Code', ok: !claude.code, detail: claude.code ? 'not found' : first(claude.out), fix: 'Install Claude Code and sign in', optional: true },
-    { id: 'codex', label: 'Codex', ok: !codex.code, detail: codex.code ? 'not found (remove codex: models from stations.tsv)' : first(codex.out), optional: true }
+    { id: 'codex', label: 'Codex', ok: !codex.code, detail: codex.code ? 'not found (remove codex: models from stations.tsv)' : first(codex.out), optional: true },
+    cursor
   ]
 }
 
@@ -215,7 +253,7 @@ export type BotState = TeamBot & {
   home: string | null
   /** Its id in Orca. */
   id: string | null
-  /** The agent it runs on in Orca (`claude`, `codex`, `omp`…), when Orca has it. */
+  /** The agent it runs on in Orca (`claude`, `codex`, `omp`, `cursor`…), when Orca has it. */
   agent: string | null
   soul: 'factory' | 'other' | 'none'
   /** Station keys in this repo's table that run on it. */

@@ -11,6 +11,11 @@ ORCA="${ORCA:-/Applications/Orca.app/Contents/Resources/bin/orca}"
 M="$FACTORY_MAIN_CHECKOUT"; B="$M/factory/bin"; TZ_="${FACTORY_TZ:-UTC}"; P="$(basename "$M")"
 MODE="${FACTORY_SCHEDULER:-nhip}"
 case "$MODE" in nhip | stations) ;; *) die "FACTORY_SCHEDULER must be nhip or stations" ;; esac
+# The agent and model of the two alarm automations (Nhịp and its watch), checked before anything in Orca is changed.
+AA="${FACTORY_ALARM_AGENT:-claude}" AM="${FACTORY_ALARM_MODEL:-sonnet}"
+case "$AA" in claude | codex | omp | cursor) ;; *) die "FACTORY_ALARM_AGENT must be claude, codex, omp or cursor" ;; esac
+[[ "$AM" =~ ^[A-Za-z0-9][A-Za-z0-9._:/-]*$ ]] || die "FACTORY_ALARM_MODEL must be a plain model name (letters, digits, . _ : / -)"
+[ "$AA" = claude ] || [ "$AM" != sonnet ] || echo "factory: warning: FACTORY_ALARM_AGENT is $AA but FACTORY_ALARM_MODEL is still sonnet, a Claude model: set one $AA has (cursor: auto), or alarms may not run" >&2
 existing="$("$ORCA" automations list --json 2>/dev/null || echo '{}')"
 # The machine-wide gate (~/.orca/bin/slot.sh): spaces out run starts, blocks when the machine is overloaded.
 # Stations mode: an intraday job that misses its time is skipped (grace 10 minutes); daily/weekly jobs catch up and wait their turn (--wait).
@@ -37,7 +42,7 @@ mk() { # bot name agent model effort trigger grace precheck section task
 		--runs-in new --results-to chat --trigger "$trig" --timezone "$TZ_" ${pc[@]+"${pc[@]}"} --enabled \
 		--prompt "$prompt" --json >/dev/null && echo "created $name"
 }
-suffix() { case "$1" in codex) echo " (GPT fallback)" ;; omp) echo " (API key fallback)" ;; opus) echo " (Opus fallback)" ;; *) echo " ($1 fallback)" ;; esac; }
+suffix() { case "$1" in codex) echo " (GPT fallback)" ;; omp) echo " (API key fallback)" ;; cursor) echo " (Cursor fallback)" ;; opus) echo " (Opus fallback)" ;; *) echo " ($1 fallback)" ;; esac; }
 rows() { grep -v '^#' "$FACTORY_DIR/stations.tsv" | grep -v '^$'; }
 
 if [ "$MODE" = nhip ]; then
@@ -55,10 +60,10 @@ if [ "$MODE" = nhip ]; then
 	prompt="Nhịp alarm run ($P). Read the last 20 lines of $STATE_DIR/nhip/error.log if it exists; if not, report \"the Nhịp precheck could not run\", with the output of \`git -C $M-wt/factory-live log -1 --oneline\` and the paths $L and $M-wt/factory-live/factory/bin/tick.sh. Send the owner 3 lines in ${FACTORY_CHAT_LANGUAGE:-English}: what happened, since when, what to do. Change nothing."
 	pc=(--precheck "\"$L\"; [ \$? -eq 1 ] && exit 1; exit 0" --precheck-timeout 120 --missed-run-grace-minutes 10)
 	if [ -n "$id" ]; then
-		"$ORCA" automations edit "$id" --prompt "$prompt" --agent claude --model sonnet --effort low --trigger "*/5 * * * *" \
+		"$ORCA" automations edit "$id" --prompt "$prompt" --agent "$AA" --model "$AM" --effort low --trigger "*/5 * * * *" \
 			--timezone "$TZ_" "${pc[@]}" --json >/dev/null && echo "updated $name"
 	else
-		"$ORCA" automations create --bot Laurie --name "$name" --agent claude --model sonnet --effort low --runs-in new \
+		"$ORCA" automations create --bot Laurie --name "$name" --agent "$AA" --model "$AM" --effort low --runs-in new \
 			--results-to chat --trigger "*/5 * * * *" --timezone "$TZ_" "${pc[@]}" --enabled --prompt "$prompt" --json >/dev/null &&
 			echo "created $name"
 	fi
@@ -69,10 +74,10 @@ if [ "$MODE" = nhip ]; then
 	prompt="Nhịp watch ($P). Read $W/nhip.state (first_seen, last_run, alarmed) and \`orca automations list --json\`; find the automation named exactly \"$P · Nhịp\". If it is disabled or missing, send the owner one short message in ${FACTORY_CHAT_LANGUAGE:-English}: which one is off or missing, last_run, and first_seen (say it is only an upper bound, not the moment it was switched off), and how to fix it: turn it on again in Orca, or run factory/bin/setup-bots.sh if it is missing. If \`orca automations list\` fails or is unreadable, say instead that the watch could not read Orca, so Nhịp's state is unknown. If Nhịp is enabled, reply NO_REPLY. Change nothing and do not re-enable anything."
 	pc=(--precheck "NHIP_NAME=\"$P · Nhịp\" WATCH_DIR=\"$W\" ORCA=\"$ORCA\" bash \"$W/nhip-watch.sh\"" --precheck-timeout 60 --missed-run-grace-minutes 10)
 	if [ -n "$id" ]; then
-		"$ORCA" automations edit "$id" --prompt "$prompt" --agent claude --model sonnet --effort low --trigger "*/30 8-22 * * *" \
+		"$ORCA" automations edit "$id" --prompt "$prompt" --agent "$AA" --model "$AM" --effort low --trigger "*/30 8-22 * * *" \
 			--timezone "$TZ_" "${pc[@]}" --json >/dev/null && echo "updated $name"
 	else
-		"$ORCA" automations create --bot Laurie --name "$name" --agent claude --model sonnet --effort low --runs-in new \
+		"$ORCA" automations create --bot Laurie --name "$name" --agent "$AA" --model "$AM" --effort low --runs-in new \
 			--results-to chat --trigger "*/30 8-22 * * *" --timezone "$TZ_" "${pc[@]}" --enabled --prompt "$prompt" --json >/dev/null &&
 			echo "created $name"
 	fi
@@ -95,7 +100,7 @@ while IFS=$'\t' read -r key bot name chain eff cron grace pre sec task; do
 	i=0
 	for p in "${parts[@]}"; do
 		l="${p%%:*}" m="${p#*:}" a=claude n="$name" c="$pre"
-		case "$l" in codex | omp) a="$l" ;; esac
+		case "$l" in codex | omp | cursor) a="$l" ;; esac
 		[ "$i" = 0 ] || n="$name$(suffix "$l")"
 		[ "${#parts[@]}" = 1 ] || c="$B/lane.sh $labels $l${pre:+ $pre}"
 		mk "$bot" "$n" "$a" "$m" "$eff" "$cron" "$grace" "$c" "$sec" "$task"

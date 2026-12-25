@@ -54,15 +54,36 @@ pr_stages() { # pr -> the PR's factory:* stages, comma separated (empty if none)
 	gh api "repos/$FACTORY_REPO/issues/$1/labels" --jq '[.[].name|select(startswith("factory:"))|ltrimstr("factory:")]|join(",")'
 }
 # Protected paths (config.sh FACTORY_PROTECTED_PATHS): prints the PR's changed files, old and new names, under any of them.
-# Exit 0: the PR touches none; 1: it touches one; 2: its file list could not be read (callers treat 2 as protected: fail closed).
+# Exit 0: the PR touches none; 1: it touches one; 2: its file list could not be read or compared (callers treat 2 as protected:
+# fail closed). A path is matched from the repository's root, as a prefix, as written in the list; an entry may also be a
+# pattern (config/*.yml: *, ? and [..], where * also crosses folders). Three ways past the list are closed:
+# - names are compared the way a Mac's disk compares them (letter case, look-alike and invisible characters ignored):
+#   .Cursor/hooks.json is the same file as .cursor/hooks.json there;
+# - a folder in the list also covers a file of that very name: a symlink named .cursor that points at another folder would
+#   otherwise turn that folder into the protected one;
+# - GitHub lists at most 3000 files of a PR: at that many, the rest cannot be seen, so the PR counts as unreadable (2).
 protected_files() { # pr
-	local files f p hit=1
-	files="$(gh api "repos/$FACTORY_REPO/pulls/$1/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)' 2>/dev/null)" || return 2
-	while IFS= read -r f; do
-		[ -n "$f" ] || continue
-		for p in $FACTORY_PROTECTED_PATHS; do case "$f" in "$p"*) echo "$f"; hit=0; break ;; esac; done
-	done <<<"$files"
-	[ "$hit" = 1 ] && return 0 || return 1
+	local files out
+	files="$(gh api "repos/$FACTORY_REPO/pulls/$1/files" --paginate \
+		--jq '.[] | "F\t" + .filename, (if .previous_filename then "P\t" + .previous_filename else empty end)' 2>/dev/null)" || return 2
+	out="$(printf '%s\n' "$files" | python3 -I -c '
+import sys, fnmatch, unicodedata
+def fold(s): return "".join(c for c in unicodedata.normalize("NFKC", s).casefold() if unicodedata.category(c) != "Cf")
+paths = [fold(p) for p in sys.argv[1].split()]
+def hit(f):
+    for p in paths:
+        if f.startswith(p) or (p.endswith("/") and f == p[:-1]): return True
+        if any(c in p for c in "*?[") and (fnmatch.fnmatchcase(f, p) or fnmatch.fnmatchcase(f, p + "*")): return True
+    return False
+count = 0
+for line in sys.stdin.buffer.read().decode("utf-8", "replace").split("\n"):
+    if line[:2] == "F\t": count += 1
+    name = line[2:] if line[:2] in ("F\t", "P\t") else line  # no mark: the rest of a name that holds a line break
+    if name and hit(fold(name)): sys.stdout.buffer.write(name.encode("utf-8", "replace") + b"\n")
+sys.exit(3 if count >= 3000 else 0)
+' "$FACTORY_PROTECTED_PATHS")" || return 2
+	[ -n "$out" ] || return 0
+	printf '%s\n' "$out"; return 1
 }
 head_status() { # sha -> success|failure|pending|none
 	gh api "repos/$FACTORY_REPO/commits/$1/statuses" --jq "[.[]|select(.context==\"$FACTORY_STATUS_CONTEXT\")][0].state // \"none\""

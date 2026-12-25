@@ -1,9 +1,14 @@
 # The project's station table: the single source for the Nhịp schedule (factory/bin/tick.sh) and for the older "stations" mode (setup-bots.sh). See #118.
 # Columns are separated by TAB; an empty cell is "-".
 # key: the lease name and the state file name ($STATE/nhip/<key>.*). chain: <label>:<model>, in order of preference when a model is limited
-#   (the agent is codex for the codex label, omp for the omp label, claude otherwise; codex and fable have their own limits, every claude
+#   (the agent is codex for the codex label, omp for the omp label, cursor for the cursor label, claude otherwise; codex and fable have their own limits, every claude
 #   label stops at the account's 5-hour/weekly limit; omp runs Claude through OMP on an Anthropic API key, billed per token and never
 #   limited, e.g. opus:opus,omp:anthropic/claude-opus-5-5 (docs/INSTALL.md); when every model is out, the slot is skipped).
+#   cursor runs on the Cursor CLI, e.g. sonnet:sonnet,cursor:auto (auto = Cursor picks the model; on a Free Cursor plan only auto works).
+#   Model names: orca agent models --agent cursor. No new Cursor run starts while there is no cursor-agent command, and
+#   for FACTORY_CODEX_PROBE_MIN minutes after a usage error or FACTORY_CURSOR_ACP_FAILS failed bot runs in a row (cursor-limited.sh).
+#   After a plan error that names its reason (a named model the plan refuses) only the links that name a model rest; cursor:auto and
+#   cursor:default (the same) keep running.
 # grace (minutes): 10 for intraday schedules (a missed slot is dropped), 720 for daily/weekly ones (run once when the machine wakes).
 # precheck: a command in factory/bin; exit 0 means there is work.
 # chain script:- (token diet, 2026-12-14): no model; the task column is a factory/bin script the tick starts in the background.

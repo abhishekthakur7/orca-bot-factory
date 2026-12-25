@@ -23,6 +23,11 @@ test('parses stations with their stage, chain and schedule in words', () => {
   assert.equal(stageOf('triage'), 'Plan')
 })
 
+test('parses a station that runs on Cursor', () => {
+  const s = parseStations(T.replace('opus:opus\tmedium', 'cursor:auto,opus:opus\tmedium'))
+  assert.deepEqual(s[0].chain, [{ label: 'cursor', model: 'auto' }, { label: 'opus', model: 'opus' }])
+})
+
 test('says schedules in words', () => {
   assert.equal(cronWords('20 8-23 * * *'), 'hourly at :20, 8–23h')
   assert.equal(cronWords('0 18 * * 5'), 'Fri 18:00')
@@ -44,6 +49,11 @@ test('checks the bot, the model chain and the effort of a row', () => {
   assert.deepEqual(rowProblems(row('opus:opus', 'high', 'big head'), team), [])
   assert.equal(parseChain('opus:opus, sonnet:sonnet'), null)
   assert.deepEqual(rowProblems(row('opus:opus,omp:anthropic/claude-opus-5-5'), team), [])
+  // Cursor takes its own model ids, and only plain ones: the value ends in a shell script's --model argument.
+  assert.deepEqual(parseChain('cursor:auto'), [{ label: 'cursor', model: 'auto' }])
+  for (const m of ['auto', 'default', 'grok-4.7', 'composer-2.5', 'claude-opus-5-6', 'gpt-6.2-sol']) assert.deepEqual(rowProblems(row(`cursor:${m},opus:opus`), team), [], m)
+  for (const m of ['$(id)', 'a;b', 'a`b`', '"x"', '--force', 'a:b', 'a/b', 'a|b']) assert.match(rowProblems(row(`opus:opus,cursor:${m}`), team).join('\n'), /^Cursor model ".*" must be auto or a model id/, m)
+  for (const m of ['', 'a b', 'a\tb', 'a\nb']) assert.match(rowProblems(row(`cursor:${m}`), team)[0], /model chain/, JSON.stringify(m))
   // The cells tick.sh turns into file names, commands and arithmetic take plain names and numbers only.
   const cells = (over: Record<number, string>, chain = 'opus:opus', effort = 'high') => row(chain, effort).map((v, i) => over[i] ?? v)
   assert.match(rowProblems(cells({ 0: '../x' }), team)[0], /key "\.\.\/x" must be a plain name/)

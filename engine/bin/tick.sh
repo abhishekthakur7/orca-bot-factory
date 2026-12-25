@@ -122,15 +122,23 @@ due="$(i=0; while IFS=$'\t' read -r k s; do
 done <<<"$SLOTS" | sort -n -k1,1 -k2,2 | cut -f3 | tr '\n' ' ')"
 
 # Model limits: read once per tick, only when a station is due or a lease exists (lane.sh's rules).
-# Every label other than codex and omp runs on Claude, so the account's 5-hour/weekly limit stops it (claude-limited.sh).
+# Every label other than codex, omp and cursor runs on Claude, so the account's 5-hour/weekly limit stops it (claude-limited.sh).
 # omp runs on OMP with an Anthropic API key (pay per token, see docs/INSTALL.md): no subscription limit, so it is never limited here.
-LIM_fable=1 LIM_codex=1 LIM_claude=1
+# cursor (cursor-limited.sh; read only when a station's chain or a lease names it): exit 0, a limit or sign-in error was read, so
+# its runs died: no new run, and rule d releases its leases. Exit 4 (rest: the CLI is missing, or the last runs failed for a
+# reason nobody knows): no new run, but no lease is released, a run that is going may be fine. Exit 3 (a plan that refuses
+# named models) rests only the links other than cursor:auto and cursor:default (Orca's id for Auto), and releases no lease.
+LIM_fable=1 LIM_codex=1 LIM_claude=1 LIM_cursor=1 LIM_cursor_rest=1 LIM_cursor_named=1
 if [ -n "$due" ] || ls "$N"/*.lease >/dev/null 2>&1; then
 	"$B/fable-limited.sh" 2>/dev/null && LIM_fable=0
 	"$B/codex-limited.sh" 2>/dev/null && LIM_codex=0
 	"$B/claude-limited.sh" account 2>/dev/null && LIM_claude=0
+	if awk -F'\t' '!/^#/ && ("," $4) ~ /,cursor:/ {f=1} END {exit !f}' "$TABLE" || grep -qs '"model":"cursor"' "$N"/*.lease; then
+		cl=0; "$B/cursor-limited.sh" 2>/dev/null || cl=$?
+		case "$cl" in 0) LIM_cursor=0 ;; 3) LIM_cursor_named=0 ;; 4) LIM_cursor_rest=0 ;; esac
+	fi
 fi
-limited() { case "$1" in fable) return "$LIM_fable" ;; codex) return "$LIM_codex" ;; omp) return 1 ;; *) return "$LIM_claude" ;; esac; }
+limited() { case "$1" in fable) return "$LIM_fable" ;; codex) return "$LIM_codex" ;; cursor) return "$LIM_cursor" ;; omp) return 1 ;; *) return "$LIM_claude" ;; esac; }
 
 # Release a lease: (b) past the station's TTL, (e) the run is over: Orca deletes a one-off run's automation when its run ends,
 # so a lease whose automation is no longer listed is released at once, `lease-ended` if the run marked it started, else
@@ -231,12 +239,16 @@ station() { # one station: precheck → machine slot → create → lease → .s
 	IFS=, read -r -a parts <<<"$chain"
 	for p in "${parts[@]}"; do
 		l="${p%%:*}" m="${p#*:}"
+		if [ "$l" = cursor ]; then
+			[ "$LIM_cursor_rest" != 0 ] || continue
+			case "$m" in auto | default) ;; *) [ "$LIM_cursor_named" != 0 ] || continue ;; esac # a named model the plan refuses
+		fi
 		limited "$l" || { chosen="$l"; break; }
 	done
 	# Every model of the chain is out of limit: a run would die at once and wake up stale at the reset, so skip this slot.
-	# A limit with no reset time ends after FACTORY_CODEX_PROBE_MIN minutes, and then a probe run goes out as before.
+	# A limit with no reset time ends after FACTORY_CODEX_PROBE_MIN minutes, and then the stations that are due run again.
 	if [ -z "$chosen" ]; then put "$N/$k.slot" "$s"; rm -f "$N/$k.wait"; log_run nhip "$k" skip-limited 0 "$chain"; return 0; fi
-	case "$chosen" in codex | omp) agent="$chosen" ;; esac
+	case "$chosen" in codex | omp | cursor) agent="$chosen" ;; esac
 	local prompt="Project: $P ($M, GitHub $FACTORY_REPO). Station: $sec. Follow $FACTORY_DIR/RUN.md."
 	[ "$task" = - ] || prompt="$prompt Task for this run: $task."
 	prompt="$prompt Lease: $k:$NOW." # the run's own <at>: an old run's lease.sh never touches a new run's lease

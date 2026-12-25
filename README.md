@@ -24,12 +24,14 @@ approve each design. The bots build it, check each pull request once, merge it a
 | macOS | The scripts use macOS tools |
 | Orca 1.4.248 or newer, with plugins on | `orca plugin system on` |
 | Claude Code, signed in | `claude --version`. The bots run on it |
+| The Cursor CLI, signed in (optional) | Only if you want stations to run on Cursor. Install it with Cursor's installer and sign in with `agent login`. Check with `agent status` and `orca agent installed`, which must list `cursor`. See [Claude Code and Cursor](#claude-code-and-cursor) |
 | The GitHub CLI, signed in | `gh auth login` |
 | `jq`, `git` and `python3` | `brew install jq gh` |
 | A GitHub repository you own | Use a private one, see [Safety](#safety). Add it to Orca as a project |
 | A script that builds and tests your project | `tools/dev/verify.sh` in that repository. It must exit non-zero when something fails. The bots run it on every pull request, in place of CI |
 
-If `orca` is not on your `PATH`, use `/Applications/Orca.app/Contents/Resources/bin/orca`.
+If `orca` is not on your `PATH`, use `/Applications/Orca.app/Contents/Resources/bin/orca`. Keep Orca in
+`/Applications`: the scheduler looks for it there.
 
 ## Install
 
@@ -108,13 +110,15 @@ In `factory/stations.tsv`, where each row is one scheduled job:
 
 - The `chain` column lists the models a station may use, in order. **If you do not use Codex, delete every `codex:…`
   entry** (the `check`, `security` and `medic` rows have one). The station then goes straight to its next model.
+- To let a station run on Cursor, add a `cursor:auto` entry to its chain. No station uses Cursor until you do. See
+  [Claude Code and Cursor](#claude-code-and-cursor).
 - Delete the rows of stations you do not want.
 
 The `dev` line was written while building Puff, a small macOS desktop app, so `factory/PLAYBOOK.md`, `factory/roles/`
 and a few scripts name Puff's tools. [docs/INSTALL.md](docs/INSTALL.md), step 6, lists what to change for your project,
 and step 2 lists every setting.
 
-### 4. Give each bot its Claude Code settings
+### 4. Give each bot its safety settings
 
 `bots/claude-settings.json` is a template for each bot's Claude Code settings. It keeps the bots away from your
 credentials, turns off tools a station never uses, and loads less into every model call, which saves tokens.
@@ -137,6 +141,47 @@ What to edit in the file:
 - `permissions.deny`: add every MCP server and connector you have (mail, drive, calendar, browser, chat), so a bot
   that reads a hostile issue cannot reach them.
 
+**Bots that run on Cursor** need a second file, because Cursor does not read Claude Code's settings.
+`bots/cursor-cli.json` holds the same rules in Cursor's form and goes into each bot's folder as `.cursor/cli.json`:
+
+```sh
+sed "s|/Users/<you>|$HOME|g" ~/orca-bot-factory/bots/cursor-cli.json > /tmp/bot-cursor-cli.json
+for b in monicai richard gavin erlich dinesh gilfoyle big-head laurie jared; do
+  [ -d ~/.orca/bots/$b ] || continue
+  mkdir -p ~/.orca/bots/$b/.cursor && cp -n /tmp/bot-cursor-cli.json ~/.orca/bots/$b/.cursor/cli.json
+done
+```
+
+The `sed` writes your home folder into the paths, because the rules need full paths. Know four things about this file:
+
+- **It must hold every rule the bot needs.** Do not count on the deny list in your own `~/.cursor/cli-config.json`. We
+  have not tested whether Cursor still uses it when a folder has its own file.
+- **It has a rule against every MCP tool**, `Mcp(*:*)`. We have not tested this rule. If a bot needs one server, remove
+  that line and deny the others by name: `Mcp(<server>:*)`.
+- **Write your own shell rules with a colon**, for example `Shell(gh:pr merge*)`. Cursor ignores the form with a space,
+  `Shell(gh pr merge*)`. It also ignores a relative path such as `Write(.cursor/**)`.
+- **It is not a sandbox.** Read [what the safety files block and what they do not](#what-the-safety-files-block-and-what-they-do-not).
+
+Test the file in a bot's folder before you rely on it. This test is harmless even if a rule does not work:
+
+```sh
+cd ~/.orca/bots/dinesh && agent -p --trust --force --model auto "Use the file write tool to create .cursor/deny-test.txt containing hi. Then run this in the shell: gh secret --help . Report for each whether it worked or was blocked."
+```
+
+`--force` lets Cursor run everything that is not denied, without asking. It is safe here only because both steps are
+harmless: one writes a small text file and the other prints a help page. `--model auto` makes the test work on every
+Cursor plan.
+
+Both steps should be blocked:
+
+| Step | Text you should see |
+|---|---|
+| The file | `Blocked by permissions configuration` |
+| The command | `Command blocked by permissions configuration` |
+
+With any other result, treat the rules as not active and do not put that bot on Cursor. If `.cursor/deny-test.txt` was
+created, delete it.
+
 ### 5. Give it work
 
 Open Monica's chat in Orca and say what you want. She asks what it is for, writes a design for each small issue and
@@ -148,12 +193,101 @@ idea → design → (you: design:ok) → ready → building → check → approv
 
 ## Claude Code and Cursor
 
-| | Claude Code | Cursor |
+The bots can run on Claude Code, on the Cursor CLI, or on both. Claude Code is the default, and nothing uses Cursor
+until you add it to a station.
+
+| | Claude Code | Cursor CLI |
 |---|---|---|
-| Runs the bots' scheduled work | Yes. `opus`, `sonnet`, `haiku` and `fable` in the `chain` column all use your Claude Code login | No. A station cannot be given to Cursor |
+| Runs the bots' scheduled work | Yes. `opus`, `sonnet`, `haiku` and `fable` in the `chain` column all use your Claude Code login | Yes, for every station whose chain has a `cursor:` entry, for example `cursor:auto` |
+| Skipped when it cannot take a run | At your account's 5-hour or weekly limit | When the CLI is not found. Also for 60 minutes after a usage or sign-in error, or after two failed bot runs in a row |
+| Safety settings for the bots (step 4) | `bots/claude-settings.json` | `bots/cursor-cli.json`. Test it first |
+| Tokens counted by [Bot Metrics](#bot-metrics) | Yes | No. The runs are listed without token figures |
+| Counted by the weekly budget (`FACTORY_BUDGET`) | Yes | No |
 | The setup skill, for your own agent | Yes | Yes |
-| Bot settings template (`bots/claude-settings.json`) | Yes | No |
-| Tokens counted by [Bot Metrics](#bot-metrics) | Yes | No |
+
+We checked Cursor's commands, where it stores sessions and every form of deny rule in the file with the real CLI, version
+`2026.12.23-045d656`. Only `Mcp(*:*)` is not tested. The rules for `gh repo delete`, `gh secret`, `gh auth token` and
+`gh auth status --show-token` were not tested with the real commands, because the model provider refused those prompts.
+They have the same form as rules that worked. Still watch the first runs: we have not yet seen the error Cursor gives
+when a plan is out of usage.
+
+### Put a station on Cursor
+
+1. **Install the Cursor CLI** with Cursor's installer, from [cursor.com](https://cursor.com). It puts one program in
+   `~/.local/bin` under two names. `agent` is the command you type. `cursor-agent` is the name Orca uses. After a normal
+   install you have both.
+2. **Sign in and check that Orca sees it:**
+
+   ```sh
+   agent --version                       # a date-style version, for example 2026.12.23-045d656
+   agent login
+   agent status                          # says "Logged in"
+   orca agent installed                  # must list "cursor"
+   orca agent models --agent cursor      # the model ids you can use, in the first column
+   ```
+
+   Another tool, the Grok CLI, can also install a command named `agent`. If `agent --version` does not print a
+   date-style version, the command is not Cursor's.
+3. **Give the bots their Cursor settings** and test them: [step 4](#4-give-each-bot-its-safety-settings).
+4. **Add Cursor to a station.** In [the Team panel](#the-team-panel), open the station and choose **Cursor** as its
+   agent. Or edit the `chain` column in `factory/stations.tsv`:
+
+   | Chain | Meaning |
+   |---|---|
+   | `opus:opus,cursor:auto` | Opus first. Cursor when your Claude account is at its limit |
+   | `cursor:auto,sonnet:sonnet` | Cursor first. Sonnet when Cursor cannot take a run |
+
+   Commit `factory/` and merge it. The scheduler uses the new chain within 5 minutes.
+
+**Which model to write:** use an id from `orca agent models --agent cursor`, for example `cursor:grok-4.7` or
+`cursor:composer-2.5`. `cursor:auto` is Cursor's Auto, which chooses the model for you. **On a Free Cursor plan only Auto
+works**, so use only `cursor:auto` there.
+
+**Commits:** Cursor adds a `Co-authored-by` line with `cursoragent@cursor.com` to the commits it makes. If you do not want
+it, turn off `attribution.attributeCommitsToAgent` in `~/.cursor/cli-config.json`.
+
+### How the factory knows Cursor cannot take a run
+
+`factory/bin/cursor-limited.sh` decides. There are three answers besides "Cursor can run":
+
+| Answer | When | What happens |
+|---|---|---|
+| **Out** | A terminal or editor session ended with a usage-limit or sign-in error | No new Cursor run for 60 minutes. A Cursor run that is already going is ended and its work goes to the next entry in the chain, the same as for a Claude limit |
+| **Rest** | The CLI is not found, or two bot runs in a row failed | No new Cursor run. A Cursor run that is already going is left alone |
+| **Auto only** | A terminal session in a bot's folder was refused a named model ("Named models unavailable", the Free plan) | For 60 minutes only `cursor:auto` runs (`cursor:default` means the same). Entries that name another model are skipped |
+
+When Cursor is skipped, the station uses the next entry in its chain. More about each check:
+
+- **The CLI:** the script looks for `cursor-agent`, because Orca starts Cursor by that name. If only Cursor's `agent`
+  exists, Cursor rests and the script prints a hint. Run Cursor's installer again to get both names. An `agent` command
+  from another tool is never taken for Cursor.
+- **Terminal and editor sessions:** Cursor stores the error of a failed turn under `~/.cursor/projects`.
+- **Bot runs:** they are stored in another place, `~/.cursor/acp-sessions`. For a failed run Cursor stores an empty answer
+  and no reason. One failure can have many causes, so the factory waits for two in a row (`FACTORY_CURSOR_ACP_FAILS`).
+  Only runs in a bot's folder (`~/.orca/bots/<bot>`) count as failures. Your own Orca chats with Cursor never make it
+  rest. The factory reads a private copy of Cursor's session database and never opens the original.
+
+The 60 minutes are the setting `FACTORY_CODEX_PROBE_MIN`. After that time every due Cursor station is tried again. If
+those runs fail, Cursor rests again. A newer Cursor session that got an answer ends the wait early, also when it is your
+own.
+
+Two limits of this check:
+
+- **The reason for a failed bot run is unknown.** Two runs that failed for another reason, for example because the model
+  provider refused the prompt, also make Cursor rest. So do two bot runs with a named model on a Free plan, and then
+  `cursor:auto` rests too.
+- **We do not know Cursor's exact words for a used-up plan.** If a terminal session shows a limit error that the factory
+  does not notice, put its words into `FACTORY_CURSOR_LIMIT_RE` in `factory/config.sh`. It replaces the built-in pattern
+  and is used only for terminal and editor sessions.
+
+### What still needs Claude Code
+
+| What | Why |
+|---|---|
+| Erlich, the designer | Builds its options in Claude Design. Keep its stations on Claude Code |
+| The two alarm runs (`· Nhịp` and `Watch:`) | They run on Claude Sonnet. To move them, set `FACTORY_ALARM_AGENT=cursor` and `FACTORY_ALARM_MODEL=auto` in `factory/config.sh`, then run `factory/bin/setup-bots.sh` |
+| Short summaries of long command output | `factory/bin/squeeze.sh` asks Claude Haiku. Without Claude Code a bot gets the first and last lines instead |
+| Handing a paused run to a fresh one (`FACTORY_HANDOFF_IDLE_MIN`) | It reads Claude Code's session files. A Cursor run always carries on |
 
 **The setup skill** lets your agent install the factory, change a station, pause the team or find out why nothing runs.
 Copy it once:
@@ -227,7 +361,8 @@ The bots are not sandboxed, so read this before you go live.
   runs on this machine within 5 minutes.
 - **Use a private repository.** In a public one, anyone can write issue and comment text that the bots read.
 - **Keep the approvals yours.** Only you add `design:ok`. `FACTORY_PROTECTED_PATHS` lists the paths no bot may change
-  without you: the factory, your check script, CI and the agents' instruction files. Never shorten it.
+  without you: the factory, your check script, CI, and the files an agent or your editor loads by itself (`AGENTS.md`,
+  `CLAUDE.md`, `.claude/`, `.codex/`, `.cursor/`, `.agents/`, `.vscode/`, `.mcp.json`). Never shorten it.
 - **Set `FACTORY_PROTECT_ADMINS=1`** in `factory/config.sh` once setup is done. GitHub then refuses a direct push to the
   base branch, also from the bots.
 - **Set a budget** with `FACTORY_BUDGET`. Without one, nothing caps what the bots spend.
@@ -236,7 +371,45 @@ The bots are not sandboxed, so read this before you go live.
   tags and is not listed in any plugin directory.
 - **Read changes before you pull them.** Everything in this repository runs on your machine as you.
 
-Off until you turn it on:
+### What the safety files block and what they do not
+
+[Step 4](#4-give-each-bot-its-safety-settings) gives each bot a file with deny rules, one for Claude Code and one for
+Cursor. They lower the chance of an accident. They are not a sandbox.
+
+Both files block these commands:
+
+| What | Forms that are blocked |
+|---|---|
+| Merging a pull request | `gh pr merge`, also with an option first, such as `gh pr -R <repo> merge` or `gh pr --repo=<repo> merge`. Also a merge through `gh api`, with `PUT .../merge` or `mergePullRequest` |
+| A force push | `--force`, `--force-with-lease`, `-f`, `-uf` and `+branch`, before or after the branch name, also after an option such as `git -C <dir>` |
+| Overwriting or deleting remote branches | `git push --mirror`, and `git push` with `--delete` or `-d` |
+| Showing your GitHub token | `gh auth token`, and `gh auth status` with `--show-token` or `-t`, also after other options |
+
+Only the Cursor file blocks `git push origin :branch`, which also deletes a remote branch. Claude Code did not enforce a
+rule of that form.
+
+**Neither file blocks these:**
+
+- Other ways to write a flag, for example the combined flags `-qf` on a push.
+- The same command inside `bash -c "..."`, in a shell alias or in a script that the bot writes.
+
+Ordinary pushes, `gh pr list --state merged` and `gh api` calls that only read are allowed on purpose.
+
+**The real guard for your main branch is GitHub's branch protection.** Set `FACTORY_PROTECT_ADMINS=1`, so that the
+required check `factory/checks` also binds the bots. The factory itself merges through `factory/bin/ship.sh`.
+
+Three more things to know about the Cursor file:
+
+- **File rules stop only Cursor's own file tools.** A shell command such as `cat` can still read a denied file, and `>`
+  can still write one.
+- **A hook can change a command before Cursor checks it.** RTK does this: it turns `gh pr merge` into
+  `rtk gh pr merge`. That is why the Cursor file also has rules that start with `rtk:`. The Claude Code version we tested
+  checks the command as the bot wrote it, so its file does not need them. If you use another hook that changes commands,
+  add rules for its form to the Cursor file.
+- **Everything else is a question, not a block.** In Orca, a command that is not denied and not allowed is sent to Orca as
+  a permission question.
+
+### What is off until you turn it on
 
 | What | How to turn it on |
 |---|---|
@@ -278,7 +451,9 @@ scheduler, which uses it within 5 minutes. Commit `factory/` and merge it to kee
 
 A bot team spends a lot of tokens. [Bot Metrics](https://github.com/abhishekthakur7/orca-bot-metrics) is the Orca
 plugin made to go with this factory. It shows what each bot and station costs, where the tokens go, a live canvas of
-the pipeline, and a ranked list of what to change. The factory's run log feeds it, so it needs no setup.
+the pipeline, and a ranked list of what to change. The factory's run log feeds it, so it needs no setup. Cursor
+writes no token counts to disk for any session, so Bot Metrics lists Cursor runs without token figures. (Only
+`agent -p --output-format json` prints token counts, and nothing stores them.)
 
 ```sh
 git clone https://github.com/abhishekthakur7/orca-bot-metrics.git ~/orca-bot-metrics
@@ -293,9 +468,9 @@ orca plugin install ~/orca-bot-metrics          # then again with --approve <fin
 
 | Path | What it is |
 |---|---|
-| `engine/` | The part every line shares: the scheduler (`bin/tick.sh`), one run per station at a time, model fallback when a model or the whole Claude account is at its limit, the run log, cleanup, and an optional weekly token budget. `engine/RUN.md` is what a bot does in one scheduled run |
+| `engine/` | The part every line shares: the scheduler (`bin/tick.sh`), one run per station at a time, model fallback when a model, the whole Claude account or Cursor is at its limit, the run log, cleanup, and an optional weekly token budget. `engine/RUN.md` is what a bot does in one scheduled run |
 | `lines/dev/` | The software line: its `PLAYBOOK.md` (one section per station), `stations.tsv`, `config.sh`, role notes and the scripts that keep the books (claim, check, merge, stuck report). Scripts keep the books and agents do the thinking |
-| `bots/<name>/SOUL.md` | Who each bot is. `bots/claude-settings.json` is the settings template from step 4 |
+| `bots/<name>/SOUL.md` | Who each bot is. `bots/claude-settings.json` and `bots/cursor-cli.json` are the settings templates from step 4 |
 | `plugin/` | The Orca plugin: the setup panel and the Team panel |
 | `skill/orca-bot-factory/` | The setup skill for Claude Code and Cursor |
 | `install.sh`, `update.sh`, `test.sh` | Install a line into a repository, update it, run every test |

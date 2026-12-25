@@ -3,7 +3,7 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { assert, test } from 'orca/testing'
 import {
-  applyLive, applySouls, botPrompt, botStates, changeStation, FOCUS_FILE, live, liveTable, openPanel, readFactoryFile, repoInfo, saveTeam, setBotModel, setPaused, startJob,
+  applyLive, applySouls, botPrompt, botStates, changeStation, checks, FOCUS_FILE, live, liveTable, openPanel, readFactoryFile, repoInfo, run, saveTeam, setBotModel, setPaused, startJob,
   stateDir, stationProblems, takeFocus, teamView, writeFactoryFile, type Env, type Job
 } from './core'
 import { git, makeMachine, SRC } from './fixture'
@@ -35,6 +35,105 @@ test('looks at a repository before and after installing the dev line', async () 
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }
+})
+
+test('reports the Cursor CLI as an optional part of this machine', async () => {
+  const { env, root } = makeMachine()
+  try {
+    // Stand-in commands: `have` answers for Cursor's names (`<command> <argument>`), a name it lacks is not there, and
+    // every other program is.
+    type Answer = { code: number; out: string }
+    const local = (name: string) => path.join(env.home, '.local', 'bin', name)
+    const cursor = async (have: Record<string, Answer>) => {
+      const asked: string[] = []
+      const list = await checks(env, async (cmd, args, _cwd, _ms, signal) => {
+        if (!['agent', 'cursor-agent'].includes(path.basename(cmd))) return { code: 0, out: `${cmd} 1.0` }
+        assert.equal(signal, 'SIGKILL')
+        asked.push(`${cmd} ${args[0]}`)
+        return have[`${cmd} ${args[0]}`] ?? { code: 127, out: '' }
+      })
+      assert.ok(list.filter((c) => c.id !== 'cursor').every((c) => c.ok))
+      const row = list.find((c) => c.id === 'cursor')!
+      assert.equal(row.optional, true)
+      assert.ok(!JSON.stringify(row).includes('@'), JSON.stringify(row))
+      return { row, asked }
+    }
+    const version = { code: 0, out: '2026.12.23-045d656' }
+    const signedIn = { code: 0, out: '✓ Logged in as someone@example.com' }
+    const grok = { code: 0, out: 'grok 1.0.116 (abc) [stable]' }
+
+    // Both names there and signed in: cursor-agent, the one Orca starts, is the one asked.
+    let r = await cursor({ 'cursor-agent --version': version, 'cursor-agent status': signedIn, 'agent --version': version })
+    assert.deepEqual([r.row.ok, r.row.detail], [true, '2026.12.23-045d656, signed in'])
+    assert.deepEqual(r.asked, ['cursor-agent --version', 'cursor-agent status'])
+    // Not on the PATH: the copy in ~/.local/bin is used, for both questions.
+    r = await cursor({ [`${local('cursor-agent')} --version`]: version, [`${local('cursor-agent')} status`]: signedIn })
+    assert.equal(r.row.ok, true)
+    assert.deepEqual(r.asked, ['cursor-agent --version', `${local('cursor-agent')} --version`, `${local('cursor-agent')} status`])
+    // Signed out, a failure that names the account, and a status that hangs: never "signed in", and nothing it printed.
+    for (const status of [{ code: 0, out: 'Not logged in' }, { code: 1, out: 'Logged in as someone@example.com, but expired' }, { code: 124, out: '' }]) {
+      r = await cursor({ 'cursor-agent --version': version, 'cursor-agent status': status })
+      assert.deepEqual([r.row.ok, r.row.detail, r.row.fix], [false, '2026.12.23-045d656, not signed in or unknown', 'Run agent login, then agent status'])
+    }
+    // There, but its version call hangs or prints something else (which is not shown).
+    for (const v of [{ code: 124, out: '' }, { code: 0, out: 'hello someone@example.com' }])
+      assert.equal((await cursor({ 'cursor-agent --version': v })).row.detail, 'found, but cursor-agent --version did not work')
+
+    // Only Cursor's agent, also when another tool's agent comes first on the PATH.
+    for (const have of [{ 'agent --version': version }, { 'agent --version': grok, [`${local('agent')} --version`]: version }]) {
+      r = await cursor(have)
+      assert.equal(r.row.ok, false)
+      assert.match(r.row.detail, /installed as agent only\. Orca starts it as cursor-agent/)
+      assert.match(r.row.fix!, /installer again, or link the name cursor-agent/)
+    }
+    // Another tool's agent, or nothing at all: not installed, and the other tool is not named.
+    for (const have of [{ 'agent --version': grok, [`${local('agent')} --version`]: grok }, {}])
+      assert.deepEqual((await cursor(have)).row, { id: 'cursor', label: 'Cursor CLI', ok: false, detail: 'not installed (cursor: links are skipped until it is)', fix: 'Install the Cursor CLI, then run agent login', optional: true })
+    assert.equal((await run(path.join(root, 'cursor-agent'), ['--version'])).code, 127)
+
+    // A program that hangs and ignores SIGTERM, or never stops printing, is stopped.
+    const fake = (name: string, body: string) => {
+      fs.writeFileSync(path.join(root, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 })
+      return run(path.join(root, name), ['--version'], undefined, 1_000, 'SIGKILL')
+    }
+    const t = Date.now()
+    assert.equal((await fake('hangs', "trap '' TERM\nwhile :; do sleep 0.1; done")).code, 124)
+    assert.equal((await fake('chatty', "trap '' TERM PIPE\nwhile :; do echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx; done")).code, 124)
+    assert.ok(Date.now() - t < 8_000)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('the Cursor settings template denies everything the Claude Code one denies', () => {
+  const deny = (file: string) => JSON.parse(fs.readFileSync(path.join(SRC, 'bots', file), 'utf8')).permissions.deny as string[]
+  const cursor = deny('cursor-cli.json')
+  // Cursor's own form of each Claude Code rule: ~ was not tested with Cursor, so the home folder is written out
+  // (a placeholder the owner replaces); a command's arguments follow a colon (Cursor ignores the form with a space).
+  const same = (rule: string): string | null => {
+    const file = /^(Read|Edit)\(~\/(.+)\)$/.exec(rule)
+    if (file) return `${file[1] === 'Read' ? 'Read' : 'Write'}(/Users/<you>/${file[2]})`
+    const cmd = /^Bash\((\S+)(?: ([^*]+))? \*\)$/.exec(rule)
+    if (cmd) return cmd[2] ? `Shell(${cmd[1]}:${cmd[2]}*)` : `Shell(${cmd[1]})`
+    // A rule with a star inside its arguments (`git push *--force*`, `gh pr -R * merge *`) is the same glob in both.
+    const glob = /^Bash\((\S+) ([^()]*\*[^()]*)\)$/.exec(rule)
+    return glob ? `Shell(${glob[1]}:${glob[2]})` : null
+  }
+  const wanted = deny('claude-settings.json').map(same).filter((r): r is string => r !== null)
+  assert.ok(wanted.length >= 30)
+  assert.deepEqual(wanted.filter((r) => !cursor.includes(r)), [])
+  // Its own additions: Cursor's sign-in and settings files, the bot's own rules file, and every MCP tool.
+  for (const r of ['Read(/Users/<you>/.cursor/auth.json)', 'Write(/Users/<you>/.cursor/cli-config.json)', 'Write(/Users/<you>/.cursor/hooks.json)', 'Write(**/.cursor/**)', 'Mcp(*:*)'])
+    assert.ok(cursor.includes(r), r)
+  // Cursor ignores a relative path. A hook such as RTK's turns `gh …` into `rtk gh …` before the check, so each gh and
+  // git rule has a twin.
+  assert.deepEqual(cursor.filter((r) => /^(Read|Write)\((?!\/|\*\*\/)/.test(r)), [])
+  const twins = cursor.flatMap((r) => (/^Shell\((gh|git):/.test(r) ? [r.replace(/^Shell\((gh|git):/, 'Shell(rtk:$1 ')] : []))
+  assert.ok(twins.length >= 10)
+  assert.deepEqual(twins.filter((r) => !cursor.includes(r)), [])
+  // Only the rule forms Cursor has, and no rule that would let something through.
+  assert.ok(cursor.every((r) => /^(Shell|Read|Write|Mcp)\([^()]+\)$/.test(r)))
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(SRC, 'bots', 'cursor-cli.json'), 'utf8')).permissions.allow, [])
 })
 
 test('checks and saves the station table', async () => {
@@ -123,6 +222,10 @@ test('builds the Team view and saves one station only after checking it', async 
     const bad = await changeStation(env, repo, 'check', { chain: 'gpt:gpt-6' }, v.hash, true)
     assert.equal(bad.ok, false)
     assert.match(bad.problems[0], /model chain/)
+    assert.ok(v.labels.includes('cursor'))
+    assert.equal((await changeStation(env, repo, 'check', { chain: 'cursor:auto,opus:opus' }, v.hash, false)).ok, true)
+    assert.match((await changeStation(env, repo, 'check', { chain: 'cursor:$(id)' }, v.hash, true)).problems[0], /Cursor model "\$\(id\)"/)
+    assert.match((await changeStation(env, repo, 'check', { chain: 'cursor:auto,opus:opus,cursor:auto' }, v.hash, true)).problems[0], /names cursor:auto twice/)
     assert.equal((await changeStation(env, repo, 'check', {}, v.hash, true)).problems[0], 'nothing changed')
     assert.equal((await changeStation(env, repo, 'check', { cron: '0 9 * * *' }, 'stale:1', true)).conflict, true)
     const ok = await changeStation(env, repo, 'check', { cron: '0 9 * * *', effort: 'medium' }, v.hash, true)

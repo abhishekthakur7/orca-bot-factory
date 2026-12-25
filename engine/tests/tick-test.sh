@@ -24,9 +24,10 @@ zone="${TZ:-}"; zone="${zone#:}"
 python3 -I -c 'import sys, zoneinfo; zoneinfo.ZoneInfo(sys.argv[1])' "$zone" 2>/dev/null || zone=UTC
 export TZ="$zone"
 mkdir -p "$T/repo/.git/factory" && printf 'FACTORY_MAIN_CHECKOUT="%s"\nFACTORY_TZ="%s"\n' "$T/app" "$zone" >"$T/repo/.git/factory/project.env"
-# Fake limits: FAKE_FABLE=1 / FAKE_CODEX=1 / FAKE_CLAUDE=1 (the account's 5-hour/weekly limit) mean out of limit.
+# Fake limits: FAKE_FABLE=1 / FAKE_CODEX=1 / FAKE_CURSOR=1 (cursor.calls counts its reads) / FAKE_CLAUDE=1 (the account's 5-hour/weekly limit) mean out of limit.
 printf '#!/bin/sh\n[ "${FAKE_FABLE:-}" = 1 ] || [ "${FAKE_CLAUDE:-}" = 1 ]\n' >"$bin/fable-limited.sh"
 printf '#!/bin/sh\n[ "${FAKE_CODEX:-}" = 1 ]\n' >"$bin/codex-limited.sh"
+printf '#!/bin/sh\necho x >>"$T/cursor.calls"\ncase "${FAKE_CURSOR:-}" in 1) exit 0 ;; 3 | 4) exit "$FAKE_CURSOR" ;; *) exit 1 ;; esac\n' >"$bin/cursor-limited.sh"
 printf '#!/bin/sh\n[ "${FAKE_CLAUDE:-}" = 1 ]\n' >"$bin/claude-limited.sh"
 printf '#!/bin/sh\nexit 0\n' >"$bin/pre-yes.sh"; printf '#!/bin/sh\nexit 1\n' >"$bin/pre-no.sh"
 cat >"$T/orca" <<'EOF'
@@ -56,7 +57,7 @@ fails=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: expected '$2', got '$3'"; fails=$((fails + 1)); fi; }
 at() { TZ="$zone" date -j -f '%Y-%m-%d %H:%M:%S' "$1:00" +%s; } # "<date> <hour:minute>" in the machine's zone → epoch
 table() { printf '#key\tbot\tname\tchain\teffort\tcron\tgrace\tprecheck\tsection\ttask\n' >"$FACTORY_STATIONS"; printf '%s\n' "$@" | tr '|' '\t' >>"$FACTORY_STATIONS"; }
-reset() { rm -rf "$N" "$T/orca.log" "$T/idn" "$T/slots" "$T/slot.calls" "$T/list.json" "$T/runs.json"; mkdir -p "$N"; : >"$runs"; }
+reset() { rm -rf "$N" "$T/orca.log" "$T/idn" "$T/slots" "$T/slot.calls" "$T/cursor.calls" "$T/list.json" "$T/runs.json"; mkdir -p "$N"; : >"$runs"; }
 tick() { TICK_NOW="$(at "$1")" "$bin/tick.sh" >/dev/null 2>&1; }
 setslot() { at "$2" >"$N/$1.slot"; }
 creates() { cat "$T/orca.log" 2>/dev/null | grep -c '^automations create'; }
@@ -104,6 +105,48 @@ reset; FAKE_CLAUDE=1 FAKE_CODEX=1 FAKE_FABLE=1 tick "2026-11-30 10:01"; check "o
 check "omp: lease records the omp label" omp "$(jq -r .model "$N/b.lease")"
 reset; table "b|Dinesh|B|sonnet:sonnet|medium|*/10 * * * *|10|pre-yes.sh|builder-sonnet|-"
 FAKE_CLAUDE=1 tick "2026-11-30 10:01"; check "sonnet-only station, account out → no run" "0 1" "$(creates) $(runs_n skip-limited)"
+check "cursor: not read when no chain names it" no "$([ -e "$T/cursor.calls" ] && echo yes || echo no)"
+# cursor runs on the Cursor CLI: its own limit, not the Claude account's.
+reset; table "b|Dinesh|B|cursor:auto|medium|*/10 * * * *|10|pre-yes.sh|builder-sonnet|-"
+FAKE_CLAUDE=1 tick "2026-11-30 10:01"; check "cursor: Claude account out, runs on agent cursor" yes "$(has "$(created 1)" "--agent cursor --model auto --effort medium")"
+check "cursor: lease records the cursor label" cursor "$(jq -r .model "$N/b.lease")"
+check "cursor: its limit is read once per tick" 1 "$(wc -l <"$T/cursor.calls" | tr -d ' ')"
+reset; FAKE_CURSOR=1 tick "2026-11-30 10:01"; check "cursor-only station, cursor out → no run" "0 1" "$(creates) $(runs_n skip-limited)"
+reset; table "b|Dinesh|B|opus:opus,cursor:auto|medium|*/10 * * * *|10|pre-yes.sh|builder-opus|-"
+tick "2026-11-30 10:01"; check "cursor as fallback: account usable → opus first" yes "$(has "$(created 1)" "--agent claude --model opus")"
+reset; FAKE_CLAUDE=1 tick "2026-11-30 10:01"; check "cursor as fallback: Claude out → cursor" yes "$(has "$(created 1)" "--agent cursor --model auto")"
+reset; table "b|Dinesh|B|cursor:auto,sonnet:sonnet|medium|*/10 * * * *|10|pre-yes.sh|builder-sonnet|-"
+FAKE_CURSOR=1 tick "2026-11-30 10:01"; check "cursor first: cursor out → sonnet" yes "$(has "$(created 1)" "--agent claude --model sonnet")"
+# Rule d for a cursor lease: released only when Cursor is out, also when the table no longer names cursor.
+reset; setslot b "2026-11-30 09:50"; lease b "2026-11-30 09:52" cursor "2026-11-30T02:53:00Z"
+FAKE_CLAUDE=1 tick "2026-11-30 10:01"; check "cursor lease, Claude out: kept" "0 0" "$(runs_n lease-limited) $(creates)"
+FAKE_CURSOR=1 tick "2026-11-30 10:02"; check "cursor lease, cursor out: released, waiting run removed, sonnet takes it" "1 1 yes" \
+	"$(runs_n lease-limited) $(grep -c '^automations remove --id auto-old' "$T/orca.log") $(has "$(created 1)" "--agent claude --model sonnet")"
+# FAKE_CURSOR=3: the plan refuses named models (cursor-limited.sh exit 3). Only cursor:auto still runs, and no lease is released.
+reset; table "b|Dinesh|B|cursor:gpt-5,cursor:auto|medium|*/10 * * * *|10|pre-yes.sh|builder-sonnet|-"
+tick "2026-11-30 10:01"; check "cursor named model: usable → it runs" yes "$(has "$(created 1)" "--agent cursor --model gpt-5 ")"
+reset; FAKE_CURSOR=3 tick "2026-11-30 10:01"; check "cursor named model refused → the chain's cursor:auto" yes "$(has "$(created 1)" "--agent cursor --model auto ")"
+reset; table "b|Dinesh|B|cursor:gpt-5,sonnet:sonnet|medium|*/10 * * * *|10|pre-yes.sh|builder-sonnet|-"
+FAKE_CURSOR=3 tick "2026-11-30 10:01"; check "cursor named model refused → sonnet" yes "$(has "$(created 1)" "--agent claude --model sonnet")"
+reset; table "b|Dinesh|B|cursor:gpt-5|medium|*/10 * * * *|10|pre-yes.sh|builder-sonnet|-"
+FAKE_CURSOR=3 tick "2026-11-30 10:01"; check "cursor named model refused, nothing else → no run" "0 1" "$(creates) $(runs_n skip-limited)"
+reset; setslot b "2026-11-30 09:50"; lease b "2026-11-30 09:52" cursor "2026-11-30T02:53:00Z"
+FAKE_CURSOR=3 tick "2026-11-30 10:01"; check "cursor lease, named models refused: kept (the run on auto is alive)" "0 0" "$(runs_n lease-limited) $(creates)"
+reset; table "b|Dinesh|B|cursor:default,sonnet:sonnet|medium|*/10 * * * *|10|pre-yes.sh|builder-sonnet|-"
+FAKE_CURSOR=3 tick "2026-11-30 10:01"; check "cursor:default is Auto too: it runs when named models are refused" yes "$(has "$(created 1)" "--agent cursor --model default ")"
+# FAKE_CURSOR=4: rest (the CLI is missing, or runs failed for an unknown reason). No new run, but a run that is going keeps its lease.
+for m in auto default gpt-5; do
+	reset; table "b|Dinesh|B|cursor:$m,sonnet:sonnet|medium|*/10 * * * *|10|pre-yes.sh|builder-sonnet|-"
+	FAKE_CURSOR=4 tick "2026-11-30 10:01"; check "cursor rests: cursor:$m → sonnet" yes "$(has "$(created 1)" "--agent claude --model sonnet")"
+done
+reset; table "b|Dinesh|B|cursor:auto|medium|*/10 * * * *|10|pre-yes.sh|builder-sonnet|-"
+FAKE_CURSOR=4 tick "2026-11-30 10:01"; check "cursor rests, nothing else in the chain → no run, logged like a limit" "0 1" "$(creates) $(runs_n skip-limited)"
+reset; setslot b "2026-11-30 09:50"; lease b "2026-11-30 09:52" cursor "2026-11-30T02:53:00Z"
+FAKE_CURSOR=4 tick "2026-11-30 10:01"; check "cursor lease, cursor rests: kept, its automation not removed" "0 0 0 yes" \
+	"$(runs_n lease-limited) $(creates) $(cat "$T/orca.log" 2>/dev/null | grep -c '^automations remove') $([ -f "$N/b.lease" ] && echo yes || echo no)"
+FAKE_CURSOR=1 tick "2026-11-30 10:02"; check "...then a limit is read (exit 0): released, automation removed" "1 1" "$(runs_n lease-limited) $(grep -c '^automations remove --id auto-old' "$T/orca.log")"
+reset; table "b|Dinesh|B|sonnet:sonnet|medium|*/10 * * * *|10|pre-no.sh|builder-sonnet|-"; lease b "2026-11-30 09:52" cursor "2026-11-30T02:53:00Z"
+FAKE_CURSOR=1 tick "2026-11-30 10:01"; check "cursor lease, table moved off cursor: still released" 1 "$(runs_n lease-limited)"
 
 # K5: asleep 20:00 → 23:10, Digest 21:00 (grace 720) runs exactly once; the prompt carries "Task for this run".
 reset; table "digest|Laurie|Digest|sonnet:sonnet|low|0 21 * * *|720|-|shipper|only run digest.sh"

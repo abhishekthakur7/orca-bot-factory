@@ -48,8 +48,8 @@ moved_to() { grep -c "issues/7/labels -f labels\[\]=factory:$1\$" "$LOG"; }
 openpr() { (cd "$tmp/repo" && "$bin/open-pr.sh" 9 >/dev/null 2>&1); }
 comment_has() { jq -r .body "$COMMENTS_FILE" | grep -cF -- "$1"; }
 
-# config_lists_paths: the list holds at least the factory, the verify script and the GitHub settings.
-( . "$src/config.sh"; for p in factory/ tools/dev/verify.sh .github/; do case " $FACTORY_PROTECTED_PATHS " in *" $p "*) ;; *) exit 1 ;; esac; done )
+# config_lists_paths: the list holds at least the factory, the verify script, the GitHub settings and the files every agent run obeys.
+( . "$src/config.sh"; for p in factory/ tools/dev/verify.sh .github/ AGENTS.md CLAUDE.md .claude/ .codex/ .cursor/ .cursorrules .agents/ .vscode/ .mcp.json; do case " $FACTORY_PROTECTED_PATHS " in *" $p "*) ;; *) exit 1 ;; esac; done )
 check config_lists_paths 0 "$?"
 
 # chore_plain_approved: a chore touching nothing protected still goes straight to approved.
@@ -65,8 +65,12 @@ check chore_unreadable_to_check "0 1" "$(moved_to approved) $(moved_to check)"
 # pass_plain_approved: a check pass on a PR touching nothing protected approves it, as before.
 reset factory:check size:small 'src/main.rs'
 "$bin/verdict.sh" 7 check pass "" "$A" >/dev/null 2>&1; check pass_plain_approved "0 1 0" "$? $(moved_to approved) $(moved_to parked)"
-# pass_protected_parks: each protected path parks the PR on pass (verify.sh, .github/, factory/), with the owner's comment.
-for f in tools/dev/verify.sh .github/workflows/ci.yml factory/PLAYBOOK.md; do
+# pass_protected_parks: each protected path parks the PR on pass (verify.sh, .github/, factory/, Cursor's hooks and rules), with the owner's comment.
+# A name a Mac's disk treats as the same file parks the PR too: another letter case (.Cursor/hooks.json, claude.md), a look-alike
+# letter (.curſor/, long s) or an invisible one (.cur​sor/); and so does a file named as a protected folder (a symlink .cursor).
+for f in tools/dev/verify.sh .github/workflows/ci.yml factory/PLAYBOOK.md .cursor/hooks.json .cursorrules .agents/skills/x/SKILL.md \
+	.vscode/tasks.json .Cursor/hooks.json .CLAUDE/settings.json claude.md Factory/bin/gate.sh .curſor/hooks.json .cur​sor/hooks.json \
+	.cursor .claude factory; do
 	reset factory:check size:large "src/main.rs\n$f"
 	out="$("$bin/verdict.sh" 7 check pass "" "$A" 2>&1)"
 	check "pass_protected_parks $f" "0 1 0" "$? $(moved_to parked) $(moved_to approved)"
@@ -75,6 +79,30 @@ for f in tools/dev/verify.sh .github/workflows/ci.yml factory/PLAYBOOK.md; do
 	check "pass_protected_keeps_pass_mark $f" 1 "$(jq -r .body "$COMMENTS_FILE" | grep -c "^<!-- factory:check:pass sha=$A -->")"
 	check "pass_protected_says_so $f" 1 "$(grep -c 'VERDICT=parked:protected' <<<"$out")"
 done
+# near_names_approved: a path is matched from the root, as written: a name that only resembles a protected one is not held back.
+for f in docs/.cursor/notes.md src/factory/widget.rs .cursorignore .cursor-notes.md docs/CLAUDE.md; do
+	reset factory:check size:small "src/main.rs\n$f"
+	"$bin/verdict.sh" 7 check pass "" "$A" >/dev/null 2>&1; check "near_names_approved $f" "0 1 0" "$? $(moved_to approved) $(moved_to parked)"
+done
+# compare_failed_parks: when the names cannot be compared (python3 missing or failing), the PR counts as protected (fail closed).
+reset factory:check size:small 'src/main.rs'
+(python3() { return 127; }; export -f python3; "$bin/verdict.sh" 7 check pass "" "$A" >/dev/null 2>&1)
+check compare_failed_parks "1 0" "$(moved_to parked) $(moved_to approved)"
+# pattern_entry_parks: an entry of the list may be a pattern; a file it matches parks the PR, another one does not.
+printf '\nFACTORY_PROTECTED_PATHS="$FACTORY_PROTECTED_PATHS config/*.yml deploy/[ab]/"\n' >>"$tmp/repo/factory/config.sh"
+for f in config/prod.yml config/sub/Prod.YML deploy/a/run.sh; do
+	reset factory:check size:small "src/main.rs\n$f"
+	"$bin/verdict.sh" 7 check pass "" "$A" >/dev/null 2>&1; check "pattern_entry_parks $f" "1 0" "$(moved_to parked) $(moved_to approved)"
+done
+for f in config/prod.json deploy/c/run.sh; do
+	reset factory:check size:small "src/main.rs\n$f"
+	"$bin/verdict.sh" 7 check pass "" "$A" >/dev/null 2>&1; check "pattern_entry_other_approved $f" "1 0" "$(moved_to approved) $(moved_to parked)"
+done
+# too_many_files_parks: GitHub lists at most 3000 files of a PR, so at 3000 the list may be cut short: the PR counts as protected.
+reset factory:check size:small "$(i=0; while [ $i -lt 2999 ]; do printf 'src/f%s.rs\\n' "$i"; i=$((i + 1)); done)src/last.rs"
+"$bin/verdict.sh" 7 check pass "" "$A" >/dev/null 2>&1; check too_many_files_parks "1 0" "$(moved_to parked) $(moved_to approved)"
+reset factory:check size:small "$(i=0; while [ $i -lt 2998 ]; do printf 'src/f%s.rs\\n' "$i"; i=$((i + 1)); done)src/last.rs"
+"$bin/verdict.sh" 7 check pass "" "$A" >/dev/null 2>&1; check many_files_still_approved "1 0" "$(moved_to approved) $(moved_to parked)"
 # rename_out_counts: moving a file out of a protected folder touches it too (the old name counts).
 reset factory:check size:large 'tools/gate-old.sh\tfactory/bin/gate.sh'
 "$bin/verdict.sh" 7 check pass "" "$A" >/dev/null 2>&1; check rename_out_counts "1 0" "$(moved_to parked) $(moved_to approved)"

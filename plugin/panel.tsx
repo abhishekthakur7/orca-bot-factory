@@ -196,7 +196,7 @@ function Configure() {
             {read(saved) ? <Text tone="success" size="sm">{read(saved)}</Text> : null}
           </Row>
           <Text muted size="xs">
-            config.sh: time zone, chat language, shared build folder. stations.tsv: one row per station, tab separated: which bot, which models in order, the schedule. Without Codex, remove the codex: models.
+            config.sh: time zone, chat language, shared build folder. stations.tsv: one row per station, tab separated: which bot, which models in order, the schedule. Without Codex, remove the codex: models. A cursor: model is skipped until the Cursor CLI (agent, also installed as cursor-agent) is there.
           </Text>
           <JobOut kind="tests" />
         </Stack>

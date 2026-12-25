@@ -11,7 +11,8 @@ and step 6 lists what to change.
 
 - **macOS.** The scripts use `lockf`, and QA records the app on screen.
 - **[Orca](https://orca.dev)** with **Claude Code** signed in. **Codex** is optional: the Medic uses it first,
-  and the checker and weekly security fall back to it between Fable and Opus.
+  and the checker and weekly security fall back to it between Fable and Opus. The **Cursor CLI** is optional
+  too: no station uses it until you add a `cursor:` entry to a chain (step 5).
 - **A GitHub repository you own**, and the GitHub CLI signed in: `gh auth login`.
 - **`jq`, `git` and `python3`**: `brew install jq gh`. Add `ffmpeg` if QA should attach video, and [tart](https://tart.run) for the QA guest.
 - **A check script** that builds and tests your project (step 6). The factory uses it instead of CI.
@@ -23,8 +24,7 @@ The `orca` command ships inside the app. If it is not on your `PATH`, use
 
 ```sh
 # ~/orca-bot-factory below is your local clone of this repository (its main holds the reviewed code): use its real path.
-# This copy is used only from such a clone and is never published. Never pull upstream into it, or press "Sync fork",
-# without reading what changed: everything in it runs on your machine as you.
+# Use the factory only from such a clone. Read every change before you pull it: everything in it runs on your machine as you.
 ~/orca-bot-factory/install.sh --line dev /path/to/your-repo
 cd /path/to/your-repo
 ```
@@ -49,7 +49,7 @@ repository. Check them, and edit the rest of `factory/config.sh`:
 | `FACTORY_APP` | the app QA records (an app name, or `pid:N`) |
 | `FACTORY_MAX_ROUNDS` | how many times a PR may be sent back before it needs you (default 2) |
 | `FACTORY_LIAISON_ISSUE` | the number of the issue Jared uses to talk with a marketing team; leave it empty if you have none (the liaison stations are off in `stations.tsv`) |
-| `FACTORY_PROTECTED_PATHS` | paths no bot may change without you: the factory, the gate, CI, and the files every agent run obeys (`AGENTS.md`, `CLAUDE.md`, `.claude/`, `.codex/`, `.mcp.json`). Add your own; never shorten it |
+| `FACTORY_PROTECTED_PATHS` | paths no bot may change without you: the factory, the gate, CI, and the files an agent or your editor loads by itself (`AGENTS.md`, `CLAUDE.md`, `.claude/`, `.codex/`, `.cursor/`, `.cursorrules`, `.agents/`, `.vscode/`, `.mcp.json`). A path is matched from the repository's root, letter case is ignored, and an entry may be a pattern such as `config/*.yml`. A pull request of 3000 files or more always needs you, because GitHub lists no more. Add your own; never shorten it |
 | `FACTORY_PROTECT_ADMINS` | `0` leaves you (and so the bots, who use your `gh` login) free to push to the base branch; set `1` once setup is done, so GitHub itself refuses it |
 | `FACTORY_EVIDENCE_PUBLIC` | `0` (default): QA screen captures are pushed only to a private repository; `1` allows a public one |
 | `FACTORY_DISK_SWEEP_WORKSPACES` | `0` (default): the disk sweep never removes your own Orca workspaces or their build folders; `1` lets it |
@@ -120,6 +120,13 @@ so you create them once.
    tools and a few commands no bot needs (`gh auth token`, `gh pr merge`, `security`). These rules are a
    second line only: a bot runs shell commands as you, so they do not replace a private repository and
    your own approval of what gets merged.
+4. For each bot that runs on Cursor, copy [`bots/cursor-cli.json`](../bots/cursor-cli.json) to
+   `<bot home>/.cursor/cli.json`, with `/Users/<you>` replaced by your home folder. It holds the same
+   deny rules in Cursor's form, and a rule against every MCP tool. The README's
+   [step 4](../README.md#4-give-each-bot-its-safety-settings) has the commands and a harmless test to run
+   first. Put every rule the bot needs in this file: we have not tested whether Cursor still uses the deny
+   list in `~/.cursor/cli-config.json` when a folder has its own file. The file is not a sandbox, see
+   [what the safety files block and what they do not](../README.md#what-the-safety-files-block-and-what-they-do-not).
 
 ## 5. Choose the models
 
@@ -131,6 +138,54 @@ A chain may be a single model. A chain of `script:-` runs no model at all: the t
 named in the `task` column (the dev line's `ship` and `digest`). The dev line's defaults: builds on
 Opus (`size:large`, effort medium) and Sonnet; `check` on Fable → GPT → Opus for large PRs and
 `check-small` on Sonnet → Opus for small ones; `factory/bin/squeeze.sh` lets Haiku shorten long logs.
+
+### Optional: the Cursor CLI
+
+The `cursor` label runs a station on the Cursor CLI: `cursor:auto` starts the run with Orca's `cursor`
+agent and Cursor's Auto, which chooses the model. Use it as a second pool for when the Claude account is at its limit
+(`opus:opus,cursor:auto`), or first in a chain (`cursor:auto,sonnet:sonnet`).
+
+1. Install the Cursor CLI with Cursor's installer, from [cursor.com](https://cursor.com). It puts one
+   program in `~/.local/bin` under two names: `agent`, the command you type, and `cursor-agent`, the name
+   Orca uses. Sign in with `agent login` and check with `agent status`. `orca agent installed` must list
+   `cursor`. Another tool, the Grok CLI, can also install a command named `agent`. Cursor's
+   `agent --version` prints a date-style version such as `2026.12.23-045d656`.
+2. Give each bot that will run on Cursor its `.cursor/cli.json` (step 4) and test it.
+3. Add `cursor:<model>` to the chains you want (in `stations.tsv` or in the Team panel), commit and
+   merge `factory/`. The model is `auto` or an id from the first column of
+   `orca agent models --agent cursor`, for example `grok-4.7`. On a Free Cursor plan only `auto` works.
+
+Before each run the tick asks `factory/bin/cursor-limited.sh` whether Cursor can take it. When Cursor is
+skipped, the station uses the next entry in its chain:
+
+| Answer | Exit code | When | What happens |
+|---|---|---|---|
+| Yes | 1 | none of the cases below | Cursor runs |
+| Out | 0 | the last finished turn of a terminal or editor session (`~/.cursor/projects`) ended with a usage-limit or sign-in error | no new Cursor run. A Cursor run that is already going is ended and its work goes to the next entry in the chain, the same as for a Claude limit |
+| Rest | 4 | `cursor-agent` is not found (Cursor's `agent` alone is not enough, because Orca starts it as `cursor-agent`), or `FACTORY_CURSOR_ACP_FAILS` bot runs in a row failed | no new Cursor run. A Cursor run that is already going is left alone |
+| Auto only | 3 | a terminal session in a bot's folder ended with "Named models unavailable" (the Free plan) | only `cursor:auto` runs (`cursor:default` means the same) |
+
+- **How long:** `FACTORY_CODEX_PROBE_MIN` minutes (60) after the error or the newest failed run. Then every due
+  Cursor station is tried again. If those runs fail, Cursor rests again. A missing CLI rests until you install
+  it: run Cursor's installer again to get both names.
+- **Failed bot runs:** Cursor stores bot runs in `~/.cursor/acp-sessions`. A failed one leaves an empty answer
+  and no reason, so one failure alone is ignored. Runs that failed for another reason than a limit count too.
+- **Whose runs count:** a failed run counts only when it ran in a bot's folder (`~/.orca/bots/<bot>`). Your own
+  Orca chats with Cursor never make it rest. A newer answered Cursor session ends the wait early, also when it
+  is your own.
+
+| Setting (`config.sh`) | What it is |
+|---|---|
+| `FACTORY_CURSOR_ACP_FAILS` | how many failed bot runs in a row make Cursor rest (default 2) |
+| `FACTORY_CURSOR_LIMIT_RE` | a pattern (Python, letter case ignored) that replaces the built-in one for "Cursor is out" in terminal and editor sessions. We do not know Cursor's exact words for a used-up plan, so set it if a limit goes unseen |
+| `FACTORY_ALARM_AGENT`, `FACTORY_ALARM_MODEL` | the agent and model of the two alarm runs (`· Nhịp` and `Watch:`), `claude` and `sonnet` by default. Set `cursor` and `auto` to move them, then run `factory/bin/setup-bots.sh` |
+
+What Cursor support does not cover:
+
+- **Token counts.** Cursor writes none to disk, so Bot Metrics lists Cursor runs without token figures and
+  `FACTORY_BUDGET` does not see them.
+- **Claude Code's own parts.** The designer bot needs Claude Design. `squeeze.sh` and the handoff after a
+  pause use Claude Code.
 
 ### Optional: an Anthropic API key through OMP
 

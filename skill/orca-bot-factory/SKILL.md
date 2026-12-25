@@ -33,7 +33,10 @@ The `orca` command ships inside the app: `/Applications/Orca.app/Contents/Resour
    `FACTORY_CHAT_LANGUAGE`, and, for dev, `FACTORY_SHARED_TARGET`: `target` for Rust, empty otherwise.
 4. Go through `factory/stations.tsv` with the owner: which bot runs each station, which models (the `chain`
    column, `label:model` in order of preference), and the hours. Remove the `codex:` entries if Codex is not
-   signed in. Remove the stations they do not want.
+   signed in. Add a `cursor:auto` entry only where the owner wants a station on the Cursor CLI: no station uses it
+   by default. The owner signs in with `agent login` (the same program is also installed as `cursor-agent`, the name
+   Orca uses), and `orca agent installed` must list `cursor`. Model ids come from `orca agent models --agent cursor`.
+   On a Free Cursor plan only `auto` works. Remove the stations they do not want.
 5. Dev line only: the repo needs `tools/dev/verify.sh` (build and test, non-zero on failure; `gate.sh` runs it
    instead of CI), an `AGENTS.md` at the root, and `.github/ISSUE_TEMPLATE/factory.md`.
 6. Run the tests: `for t in factory/tests/*-test.sh; do bash "$t" >/dev/null || echo "FAILED $t"; done`.
@@ -41,6 +44,9 @@ The `orca` command ships inside the app: `/Applications/Orca.app/Contents/Resour
 8. Bots: every bot named in `stations.tsv` must exist in Orca (`orca bot list`). The owner creates missing ones;
    their souls are in `~/orca-bot-factory/bots/<name>/SOUL.md`, and `bots/claude-settings.json` is the template
    for each Claude bot's `<bot home>/.claude/settings.json` (fewer plugins and tools loaded into every call).
+   A bot that runs on Cursor also needs `bots/cursor-cli.json` as `<bot home>/.cursor/cli.json`, with
+   `/Users/<you>` replaced by the owner's home folder; the README's step 4 has the test the owner runs first.
+   It lowers the chance of an accident and is not a sandbox.
    Never press Create or approve anything for the owner.
 9. Commit `factory/` to the base branch and push. Station runs work in fresh worktrees of `origin/<base>`.
 10. `factory/bin/setup-bots.sh`, then `orca automations list` shows `<project> · Nhịp` and `Watch: <project> Nhịp switched off`.
@@ -77,9 +83,17 @@ Commit the change, then rerun `factory/bin/setup-bots.sh`. A new section also ne
 4. Run the station's precheck by hand from the main checkout: `factory/bin/<precheck>; echo $?`. Exit 1 means no
    work, which is normal.
 5. A lease stuck from a dead run is in `nhip/<key>.lease`. Nhịp frees it after the TTL in `FACTORY_LEASE_TTL`.
-6. Out of model limit: `factory/bin/codex-limited.sh`, `fable-limited.sh` or `claude-limited.sh` (the 5-hour and
-   weekly limit of the whole Claude account) exits 0 while limited, and the chain then moves to its next model; with
-   every model out, the slot is skipped (`skip-limited`).
+6. Out of model limit: `factory/bin/codex-limited.sh`, `fable-limited.sh`, `claude-limited.sh` (the 5-hour and
+   weekly limit of the whole Claude account) or `cursor-limited.sh` exits 0 while limited, and prints why. The chain
+   then moves to its next model. With every model out, the slot is skipped (`skip-limited`).
+   `cursor-limited.sh` has two more codes. In each case the reason is printed:
+   - Exit 0, out: a terminal or editor session ended with a usage or sign-in error. A Cursor run that is already going
+     is ended and its work goes to the next model.
+   - Exit 4, rest: there is no `cursor-agent` command (Cursor's `agent` alone is not enough, because Orca starts it as
+     `cursor-agent`), or the last two bot runs failed and the newest failure is less than an hour old. No new Cursor run
+     starts, and one that is already going is left alone. Cursor stores no reason for a failed bot run, so look at the
+     run in Orca. The owner's own Cursor chats never cause a rest, but an answered one ends it.
+   - Exit 3, Auto only: only `cursor:auto` or `cursor:default` can run (a Free plan).
 7. Dev line: only `design:ok` issues with a size label are built, and at most `FACTORY_WIP_PRS` PRs are in flight.
    `factory/bin/stuck.sh` lists what is stuck; `factory/bin/dead-claims.sh` lists dead build claims.
 

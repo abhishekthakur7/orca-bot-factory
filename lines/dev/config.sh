@@ -6,7 +6,7 @@ FACTORY_MAIN_CHECKOUT="/path/to/app"
 FACTORY_STATUS_CONTEXT="factory/checks"
 FACTORY_PROJECT_TITLE="Puff · Product Factory"
 FACTORY_MAX_ROUNDS=2          # safety: only the owner may raise it
-FACTORY_PROTECTED_PATHS="factory/ tools/dev/verify.sh .github/ AGENTS.md CLAUDE.md .claude/ .codex/ .mcp.json"   # (the gate, the factory, CI, and the files every agent run obeys or loads) safety: a PR touching one never reaches approved by bots alone (verdict.sh parks it for the owner); only the owner may change it
+FACTORY_PROTECTED_PATHS="factory/ tools/dev/verify.sh .github/ AGENTS.md CLAUDE.md .claude/ .codex/ .cursor/ .cursorrules .agents/ .vscode/ .mcp.json"   # (the gate, the factory, CI, and the files every agent run obeys or loads) safety: a PR touching one never reaches approved by bots alone (verdict.sh parks it for the owner); only the owner may change it
 FACTORY_PROTECT_BRANCH="${FACTORY_PROTECT_BRANCH:-1}"      # safety: setup-github.sh protects FACTORY_BASE on GitHub (a PR with a green gate, no force-push or deletion; protect-branch.sh); only the owner may change it
 FACTORY_PROTECT_ADMINS="${FACTORY_PROTECT_ADMINS:-0}"      # 0: admins (the owner, and so the bots on the owner's gh account) may push straight to main; 1 binds them too
 FACTORY_WIP_OPUS=2
@@ -18,11 +18,17 @@ FACTORY_EVIDENCE_BRANCH="factory-evidence"   # orphan branch holding evidence im
 FACTORY_EVIDENCE_PUBLIC="${FACTORY_EVIDENCE_PUBLIC:-0}"    # safety: evidence.sh publish pushes screen captures only to a private repository; 1 allows a public one too. Only the owner may change it
 FACTORY_QA_BATCH_SIZE=5            # small user-visible work: with this many PRs queued, QA uses them all for real in one run
 FACTORY_QA_BATCH_MAX_DAYS=3        # ...or when the oldest queued PR has waited this many days
-FACTORY_CODEX_PROBE_MIN=60       # Codex/Fable limited with no reset time: the next tier works this many minutes, then the model gets one trial run
+FACTORY_CODEX_PROBE_MIN=60       # Codex/Fable/Cursor limited with no reset time: the next tier works this many minutes, then the stations that are due try the model again
+FACTORY_CURSOR_LIMIT_RE="${FACTORY_CURSOR_LIMIT_RE:-}"   # cursor-limited.sh: the error text (case-insensitive Python regex) that means Cursor is out of usage; empty = its built-in list; write your own in single quotes
+# cursor-limited.sh: Cursor rests (no new run) after this many failed bot runs in a row (1 to 10). A failed run stores no reason, and one
+# failure may be a prompt the model provider refused, not a usage limit. 1 = go to the next model after the first failure.
+FACTORY_CURSOR_ACP_FAILS="${FACTORY_CURSOR_ACP_FAILS:-2}"
 FACTORY_WT_MAX_AGE_HOURS="${FACTORY_WT_MAX_AGE_HOURS:-3}"        # bot-cleanup.sh (run at the start of each run) deletes clean, pushed bot-* worktrees older than this many hours
 FACTORY_TARGET_MAX_GB=8           # build-slot.sh: a free Rust build slot (<repo>-wt/.targets/pool.<n>, one pool for every station) is wiped for a fresh build past this many GB (a fresh lean debug build is 4.8G, measured 2026-12-07)
 FACTORY_BUILD_SLOTS=6             # build-slot.sh: build slots kept in the pool (5 build lanes + 1 check); free ones past this are removed
 FACTORY_SCHEDULER="${FACTORY_SCHEDULER:-nhip}"   # setup-bots.sh: nhip = one automation "<project> · Nhịp" dispatching every station (tick.sh, #118); stations = one automation per station (the way back)
+FACTORY_ALARM_AGENT="${FACTORY_ALARM_AGENT:-claude}"   # setup-bots.sh: the agent that runs Nhịp's alarm and the Nhịp watch: claude, codex, omp or cursor
+FACTORY_ALARM_MODEL="${FACTORY_ALARM_MODEL:-sonnet}"   # ...and its model, one that agent has (cursor: auto); rerun setup-bots.sh after changing either
 FACTORY_DISK_SWEEP="${FACTORY_DISK_SWEEP:-1}"   # disk-sweep.sh, started by every Nhịp tick: 0 turns it off. Empties idle build slots, removes the factory's own stale worktrees and stale QA guests
 FACTORY_DISK_SWEEP_WORKSPACES="${FACTORY_DISK_SWEEP_WORKSPACES:-0}"   # safety: 1 lets disk-sweep.sh also remove the owner's own Orca workspaces of this repository once their PR is merged/closed, and the target/ folder of open ones. Off by default: those are the owner's folders, not the factory's. Only the owner may change it
 FACTORY_DISK_SWEEP_MIN="${FACTORY_DISK_SWEEP_MIN:-60}"          # disk-sweep.sh runs at most this often (minutes)...

@@ -121,6 +121,7 @@
   .presets { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
   .link { display: grid; grid-template-columns: 22px 104px 84px 1fr auto; gap: 6px; align-items: center; margin-bottom: 6px; }
   .link .solo { grid-column: span 2; }
+  .link + .hint { margin: -2px 0 8px 28px; }
   .agentbar { display: inline-flex; align-items: center; gap: 6px; color: var(--mu); font-size: 12px; }
   .link .no { font-size: 11px; color: var(--mu); text-align: center; }
   .link .ops { display: flex; gap: 2px; }
@@ -190,16 +191,19 @@
   const $ = (id) => document.getElementById(id)
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
   const COLV = { vio: 'var(--vio)', blu: 'var(--blu)', yel: 'var(--yel)', grn: 'var(--grn)', tea: 'var(--tea)', org: 'var(--org)', pnk: 'var(--pnk)', red: 'var(--red)' }
-  const MODELC = { opus: 'var(--org)', sonnet: 'var(--blu)', haiku: 'var(--tea)', fable: 'var(--pnk)', codex: 'var(--grn)', omp: 'var(--vio)', script: 'var(--mu)' }
-  const MODELN = { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku', fable: 'Fable', codex: 'GPT', omp: 'OMP', script: 'script' }
+  const MODELC = { opus: 'var(--org)', sonnet: 'var(--blu)', haiku: 'var(--tea)', fable: 'var(--pnk)', codex: 'var(--grn)', omp: 'var(--vio)', cursor: 'var(--yel)', script: 'var(--mu)' }
+  const MODELN = { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku', fable: 'Fable', codex: 'GPT', omp: 'OMP', cursor: 'Cursor', script: 'script' }
   // The agent a chain link runs on (tick.sh): codex on Codex, omp on OMP (an Anthropic API key, billed per token and never
-  // limited), every other label on Claude Code (the Claude account, which stops at its 5-hour/weekly limit).
-  const AGENTS = [['claude', 'Claude Code'], ['omp', 'OMP'], ['codex', 'Codex']]
+  // limited), cursor on the Cursor CLI (Cursor's own model ids, no Claude tiers), every other label on Claude Code (the
+  // Claude account, which stops at its 5-hour/weekly limit).
+  const AGENTS = [['claude', 'Claude Code'], ['omp', 'OMP'], ['codex', 'Codex'], ['cursor', 'Cursor']]
   const AGENTN = Object.fromEntries(AGENTS)
   const TIERS = ['opus', 'sonnet', 'haiku', 'fable']
   // OMP needs a full model id: the newest of each tier, used when a Claude link moves to OMP and no station names one yet.
   const OMP_IDS = { opus: 'anthropic/claude-opus-5-5', sonnet: 'anthropic/claude-sonnet-5-5', haiku: 'anthropic/claude-haiku-5-5', fable: 'anthropic/claude-fable-5-2' }
-  const agentOf = (label) => (label === 'codex' || label === 'omp' ? label : 'claude')
+  const agentOf = (label) => (label === 'codex' || label === 'omp' || label === 'cursor' ? label : 'claude')
+  // Agents with their own models, not a Claude tier.
+  const ownModels = (agent) => agent === 'codex' || agent === 'cursor'
   function tierOf(l) {
     if (TIERS.includes(l.label)) return l.label
     const m = /(opus|sonnet|haiku|fable)/.exec(String(l.model))
@@ -490,10 +494,12 @@
     return best ? best[0] : label
   }
   // The same tier on another agent: opus:opus ⇄ omp:anthropic/claude-opus-5-5; codex keeps its own model.
-  function onAgent(l, agent) {
+  // Cursor: the Cursor model the station (`chain`) already names, else auto, the one model every Cursor plan has.
+  function onAgent(l, agent, chain = []) {
     if (agentOf(l.label) === agent) return { ...l }
     const t = tierOf(l)
     if (agent === 'codex') return { label: 'codex', model: usual('codex') === 'codex' ? 'gpt-6.3-astra' : usual('codex') }
+    if (agent === 'cursor') return { label: 'cursor', model: (chain.find((x) => x.label === 'cursor' && x.model) || { model: 'auto' }).model }
     if (agent === 'claude') return { label: t, model: usual(t) }
     const seen = S.d.rows.flatMap((r) => chainOf(r.chain)).find((x) => x.label === 'omp' && tierOf(x) === t)
     return { label: 'omp', model: seen ? seen.model : OMP_IDS[t] }
@@ -501,17 +507,17 @@
   // Make `agent` the station's default, keeping every model as a fallback where it can, so switching back undoes it.
   // Claude Code ⇄ OMP: the first Claude-family model keeps its tier; a link of that tier on the agent moves to the front,
   // else that link moves to the agent (opus:opus → omp:anthropic/claude-opus-5-5) and to the front.
-  // Codex: a codex link moves to the front, else one is added in front.
+  // Codex, Cursor: a link of that agent moves to the front, else one is added in front.
   function setDefaultAgent(r, agent) {
     if (r.chain === 'script:-') return
     const c = chainOf(r.chain)
     if (!c.length || agentOf(c[0].label) === agent) return
     let first
-    if (agent === 'codex') {
-      const j = c.findIndex((l) => l.label === 'codex')
-      first = j >= 0 ? c.splice(j, 1)[0] : onAgent(c[0], 'codex')
+    if (ownModels(agent)) {
+      const j = c.findIndex((l) => l.label === agent)
+      first = j >= 0 ? c.splice(j, 1)[0] : onAgent(c[0], agent)
     } else {
-      const i = c.findIndex((l) => l.label !== 'codex')
+      const i = c.findIndex((l) => !ownModels(agentOf(l.label)))
       const base = i >= 0 ? c[i] : c[0]
       const j = c.findIndex((l) => agentOf(l.label) === agent && tierOf(l) === tierOf(base))
       first = j >= 0 ? c.splice(j, 1)[0] : onAgent(c.splice(i >= 0 ? i : 0, i >= 0 ? 1 : 0)[0] || base, agent)
@@ -520,7 +526,7 @@
     for (const l of c) if (!out.some((x) => x.label === l.label && x.model === l.model)) out.push(l)
     r.chain = out.map((l) => `${l.label}:${l.model}`).join(',')
   }
-  // The default agent of some stations: 'claude' | 'omp' | 'codex', '' for none, 'mixed' when they differ.
+  // The default agent of some stations: 'claude' | 'omp' | 'codex' | 'cursor', '' for none, 'mixed' when they differ.
   function defaultAgentOf(rows) {
     const a = new Set(rows.filter((r) => r.chain !== 'script:-').map((r) => { const c = chainOf(r.chain); return c.length ? agentOf(c[0].label) : '' }))
     return a.size === 1 ? [...a][0] : a.size ? 'mixed' : ''
@@ -531,7 +537,8 @@
     const on = cur === '' || cur === 'mixed' ? AGENTS[0][0] : cur
     return `<div class="seg">${AGENTS.map(([id, n], i) => `<button data-act="${act}" data-v="${id}" class="${on === id ? 'on' : ''}" title="${i ? '' : 'Recommended: runs on the Claude subscription, no per-token bill'}">${n}${i ? '' : ' <small>(recommended)</small>'}</button>`).join('')}</div>`
   }
-  const AGENT_HINT = 'The first model runs; when it hits a limit the next one does. Claude Code stops at the Claude account\'s 5-hour/weekly limit, Codex at its own. OMP runs Claude on your Anthropic API key (~/.omp/.env), billed per token and never limited, so models after an OMP link do not run.'
+  const AGENT_HINT = 'The first model runs; when it hits a limit the next one does. Claude Code stops at the Claude account\'s 5-hour/weekly limit, Codex at its own. Cursor is skipped while its CLI (agent, also installed as cursor-agent) is not there, and for a while after it reports a limit or its bot runs fail in a row. OMP runs Claude on your Anthropic API key (~/.omp/.env), billed per token and never limited, so models after an OMP link do not run.'
+  const CURSOR_HINT = 'Model ids come from: orca agent models --agent cursor. On a Free Cursor plan only auto works.'
   function cronHint(c) {
     const f = fires(c)
     if (!f) return 'not a 5-field cron schedule'
@@ -558,11 +565,11 @@
         ${script ? '' : field('Default agent', agentSeg(defaultAgentOf([r]), 'stAgent'), 'Which agent runs this station first: a fallback on that agent moves to the front, else the first model moves to it.')}
         ${script ? '' : field('Models, in order of preference', chain.map((l, k) => {
             const ag = agentOf(l.label)
-            const tier = ag === 'codex' ? '' : `<select data-act="tier" data-k="${k}" title="Model">${TIERS.map((x) => `<option value="${x}" ${x === tierOf(l) ? 'selected' : ''}>${MODELN[x]}</option>`).join('')}</select>`
+            const tier = ownModels(ag) ? '' : `<select data-act="tier" data-k="${k}" title="Model">${TIERS.map((x) => `<option value="${x}" ${x === tierOf(l) ? 'selected' : ''}>${MODELN[x]}</option>`).join('')}</select>`
             return `<div class="link"><span class="no">${k + 1}</span>
             <select data-act="agent" data-k="${k}" title="Agent">${AGENTS.map(([id, n]) => `<option value="${id}" ${id === ag ? 'selected' : ''}>${n}</option>`).join('')}</select>
             ${tier}<input type="text" data-act="model" data-k="${k}" value="${esc(l.model)}" spellcheck="false" placeholder="model id"${tier ? '' : ' class="solo"'}>
-            <span class="ops"><button class="btn sm" data-act="up" data-k="${k}" ${k ? '' : 'disabled'} title="Prefer it">↑</button><button class="btn sm" data-act="rmLink" data-k="${k}" ${chain.length > 1 ? '' : 'disabled'} title="Remove">✕</button></span></div>`
+            <span class="ops"><button class="btn sm" data-act="up" data-k="${k}" ${k ? '' : 'disabled'} title="Prefer it">↑</button><button class="btn sm" data-act="rmLink" data-k="${k}" ${chain.length > 1 ? '' : 'disabled'} title="Remove">✕</button></span></div>${ag === 'cursor' ? `<div class="hint">${esc(CURSOR_HINT)}</div>` : ''}`
           }).join('') +
             `<button class="btn sm" data-act="addLink">Add a fallback model</button>`, AGENT_HINT)}
         ${script ? '' : field('Effort', `<select id="s-effort">${v.efforts.map((x) => `<option ${x === r.effort ? 'selected' : ''}>${x}</option>`).join('')}</select>`)}
@@ -583,6 +590,7 @@
     const mine = (r) => r.bot.toLowerCase() === b.name.toLowerCase()
     const ids = [...new Set([...S.d.rows].sort((x, y) => mine(y) - mine(x)).flatMap((r) => chainOf(r.chain)).filter((l) => l.label !== 'script' && agentOf(l.label) === st.agent).map((l) => l.model))]
     if (st.agent === 'claude') for (const t of TIERS) if (!ids.includes(t)) ids.push(t)
+    if (st.agent === 'cursor' && !ids.includes('auto')) ids.push('auto')
     return field(label, `<div class="two"><input type="text" id="b-chat-model" value="${esc(c.model)}" spellcheck="false" placeholder="model id (empty: keep)">
         <select id="b-chat-effort"><option value="">effort: keep</option>${S.view.efforts.map((x) => `<option ${x === c.effort ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
       <div class="presets">${ids.map((m) => `<button class="btn sm" data-act="chatPick" data-v="${esc(m)}">${esc(m)}</button>`).join('')}</div>
@@ -821,7 +829,7 @@
       else if (t.id === 's-effort') r.effort = t.value
       else if (t.dataset.act === 'agent' || t.dataset.act === 'tier') {
         const c = chainOf(r.chain), k = Number(t.dataset.k)
-        if (t.dataset.act === 'agent') c[k] = onAgent(c[k], t.value)
+        if (t.dataset.act === 'agent') c[k] = onAgent(c[k], t.value, c)
         else if (c[k].label === 'omp') c[k] = onAgent({ label: t.value, model: t.value }, 'omp')
         else c[k] = { label: t.value, model: usual(t.value) }
         r.chain = c.map((l) => `${l.label}:${l.model}`).join(',')

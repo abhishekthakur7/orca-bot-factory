@@ -11,7 +11,8 @@ const checks = [
   { id: 'gh', label: 'GitHub CLI', ok: true, detail: 'gh version 2.63.0' },
   { id: 'gh-auth', label: 'GitHub sign-in', ok: true, detail: 'signed in' },
   { id: 'jq', label: 'jq', ok: true, detail: 'jq-1.7.1' },
-  { id: 'codex', label: 'Codex', ok: false, detail: 'not found (remove codex: models from stations.tsv)', optional: true }
+  { id: 'codex', label: 'Codex', ok: false, detail: 'not found (remove codex: models from stations.tsv)', optional: true },
+  { id: 'cursor', label: 'Cursor CLI', ok: false, detail: 'not installed (cursor: links are skipped until it is)', fix: 'Install the Cursor CLI, then run agent login', optional: true }
 ]
 const repo = { path: '/Users/you/code/app', ok: true, name: 'app', slug: 'you/app', base: 'main', installed: { engine: 'e83a181', line: 'dev', managed: true }, running: null as string | null, missing: ['tools/dev/verify.sh'], uncommitted: true, notPushed: true }
 const update = { version: '0.1.0', ready: false, auto: false }

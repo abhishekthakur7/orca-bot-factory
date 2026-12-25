@@ -57,4 +57,19 @@ grep -q 'ALARM: automation "app · Nhịp" is disabled' "$tmp/out"; check "setup
 set_list '{"id":"w1","name":"Watch: app Nhịp switched off","enabled":true}'; sb env >/dev/null
 check "rerun: edits it" 1 "$(grep -c '^automations edit w1 ' "$CALLS")"; check "rerun: no second one" 0 "$(grep -c 'create.*Watch:' "$CALLS")"
 sb env FACTORY_SCHEDULER=stations >/dev/null; check "stations mode: removes it" 1 "$(grep -c '^automations remove --id w1 ' "$CALLS")"
+# The agent and model of the two alarm automations (FACTORY_ALARM_AGENT/MODEL): claude sonnet by default, checked before Orca is touched.
+alarms() { grep -c -- "--agent $1 --model $2 --effort low" "$CALLS"; }
+set_list ""; sb env >/dev/null; check "alarm agent: claude sonnet by default" 2 "$(alarms claude sonnet)"
+check "alarm agent: cursor auto" "0 2" "$(sb env FACTORY_ALARM_AGENT=cursor FACTORY_ALARM_MODEL=auto) $(alarms cursor auto)"
+set_list '{"id":"n1","name":"app · Nhịp"},{"id":"w1","name":"Watch: app Nhịp switched off"}'
+check "alarm agent: a rerun moves both" "0 2 2" "$(sb env FACTORY_ALARM_AGENT=cursor FACTORY_ALARM_MODEL=auto) $(alarms cursor auto) $(grep -c '^automations edit [nw]1 ' "$CALLS")"
+check "alarm agent: a Claude model on another agent warns" "0 1" "$(sb env FACTORY_ALARM_AGENT=cursor) $(grep -c 'warning: FACTORY_ALARM_AGENT is cursor' "$tmp/out")"
+check "alarm agent: unknown agent refused, Orca untouched" "1 0" "$(sb env FACTORY_ALARM_AGENT=agent) $(wc -l <"$CALLS" | tr -d ' ')"
+for m in 'auto; id' '--help' $'auto\nx' 'a b'; do
+	check "alarm model refused: $(tr '\n' ' ' <<<"$m")" "1 0" "$(sb env FACTORY_ALARM_AGENT=cursor FACTORY_ALARM_MODEL="$m") $(wc -l <"$CALLS" | tr -d ' ')"
+done
+# stations mode: a cursor link is its own automation on agent cursor, behind lane.sh.
+printf 'x\tDinesh\tX\topus:opus,cursor:auto\tlow\t*/5 * * * *\t10\thas-work.sh opus\tbuilder-opus\t-\n' >"$app/factory/stations.tsv"
+set_list ""; sb env FACTORY_SCHEDULER=stations >/dev/null
+check "stations mode: cursor fallback automation" 1 "$(grep -c -- '--name app · X (Cursor fallback) --agent cursor --model auto .*lane.sh opus,cursor cursor ' "$CALLS")"
 [ "$fails" -eq 0 ] && echo "all ok" || { echo "$fails failed"; exit 1; }

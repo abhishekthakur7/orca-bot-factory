@@ -9,7 +9,8 @@
 #   handoff.sh read <station> <ref>        prints the note a previous run left on <ref>, then removes it; prints nothing if none.
 # The pause comes from the run's own Claude Code transcript (~/.claude/projects, the newest session that names this worktree):
 # the gap before the latest message that is not a tool result (Orca's resume, after a limit or a wait). A long tool call
-# (a build) is work, not a pause, and is not counted. Codex runs keep no such transcript: always "cannot tell".
+# (a build) is work, not a pause, and is not counted. Codex and Cursor runs keep no such
+# transcript (Cursor's, in ~/.cursor/projects, has no times to measure a pause with): always "cannot tell".
 # Off by default (FACTORY_HANDOFF_IDLE_MIN empty or 0): Bot Metrics #12 can first show what cold resumes cost.
 # Notes live in $STATE/handoff/<station>-<ref>.md; one older than FACTORY_HANDOFF_KEEP_DAYS (7) is not read.
 # Tests: CLAUDE_PROJECTS=<dir>, HANDOFF_NOW=<epoch>; test: factory/tests/handoff-test.sh
