@@ -15,11 +15,13 @@ The [Bot Metrics](https://github.com/ngoclinh93qt/orca-bot-metrics) plugin draws
 ## This copy: reviewed, for private use, never published
 
 This is a reviewed copy of the upstream project, for private use. **It is used only from a local clone of this
-repository, and it is never published:** no version tags are cut from it and it is not listed in any plugin directory.
-`install.sh`, `update.sh` and `orca plugin install <folder>` all run from that clone.
+repository, and it is never published:** it has no version tags (the upstream ones were removed and none are cut) and
+it is not listed in any plugin directory. `install.sh`, `update.sh` and `orca plugin install <folder>` all run from
+that clone.
 
-- **Never install it by name** (`orca plugin install <owner>/<repo>`), by Git URL or from a share link. Orca then takes
-  the newest version tag, and the tags in this repository are the upstream ones from before the review.
+- **Never install it by name** (`orca plugin install <owner>/<repo>`), by Git URL or from a share link. Orca then
+  fetches whatever GitHub holds at that moment (the newest version tag, or the default branch when there is none),
+  not the folder you read, and the upstream name gives the upstream code from before the review.
 - **To update:** change the clone (or pull this repository's `main`), read what changed, then run `update.sh` for each
   product repository and the plugin install commands again.
 - **Do not sync with upstream unread.** GitHub's "Sync fork" button and `git pull upstream` bring in code nobody here
@@ -185,8 +187,9 @@ orca plugin open <plugin-key> --panel bot-factory
 orca plugin open <plugin-key> --panel team
 ```
 
-Always install from the local clone, never by `owner/repo`: this copy is not published, and by name Orca fetches the
-newest version tag from GitHub, which here is upstream code from before the review. The plugin is a `trusted-worker`: an ordinary process with no sandbox that runs this repository's
+Always install from the local clone, never by `owner/repo`: this copy is not published and has no version tags, and
+by name Orca fetches whatever GitHub holds at that moment, not the folder you read. The plugin is a
+`trusted-worker`: an ordinary process with no sandbox that runs this repository's
 scripts on your machine as you, with everything your account can reach, whatever its manifest lists. It
 creates nothing in Orca or on GitHub until you press a button. Its code is in `plugin/`; run its tests
 with `orca plugin test .`.
