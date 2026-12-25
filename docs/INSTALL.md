@@ -54,7 +54,7 @@ repository. Check them, and edit the rest of `factory/config.sh`:
 | `FACTORY_EVIDENCE_PUBLIC` | `0` (default): QA screen captures are pushed only to a private repository; `1` allows a public one |
 | `FACTORY_DISK_SWEEP_WORKSPACES` | `0` (default): the disk sweep never removes your own Orca workspaces or their build folders; `1` lets it |
 | `FACTORY_BUDGET` | a weekly token budget, for example `all=1.5B builder-*=600M`; empty means no limit on what the bots spend |
-| `FACTORY_TZ` | the time zone of the schedule in `stations.tsv` (default `UTC`) |
+| `FACTORY_TZ` | the time zone of the schedule in `stations.tsv`. The file ships with `Asia/Ho_Chi_Minh`: set yours |
 | `FACTORY_CHAT_LANGUAGE` | the language of the bots' chat summaries; everything in the repo stays English |
 | `FACTORY_SHARED_TARGET` | a build folder every worktree shares (`target` for Rust); empty for none |
 | `FACTORY_LEASE_TTL` | minutes before a stuck station run is freed, per station glob |
@@ -224,7 +224,7 @@ triage run keep milestones and ETAs current.
 
 ## 9. Watch it and see what it costs
 
-Install **[Bot Metrics](https://github.com/ngoclinh93qt/orca-bot-metrics)**, the companion Orca
+Install **[Bot Metrics](https://github.com/abhishekthakur7/orca-bot-metrics)**, the companion Orca
 plugin:
 
 ```sh

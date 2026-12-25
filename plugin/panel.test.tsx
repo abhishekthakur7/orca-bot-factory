@@ -18,7 +18,7 @@ test('walks the steps for an installed, unpushed repo', async () => {
         bots,
         live: repo ? { automation: null, enabled: false, paused: false, lastTick: null } : null,
         jobs: [],
-        update: { version: '0.6.0', ready: false, auto: false }
+        update: { version: '0.1.0', ready: false, auto: false }
       }),
       'file.get': () => ({ text: 'FACTORY_TZ="UTC"\n' }),
       'bots.prompt': () => ({ prompt: 'orca bot create --offer --name "Monica"' })

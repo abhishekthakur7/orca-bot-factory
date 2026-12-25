@@ -14,7 +14,7 @@ const checks = [
   { id: 'codex', label: 'Codex', ok: false, detail: 'not found (remove codex: models from stations.tsv)', optional: true }
 ]
 const repo = { path: '/Users/you/code/app', ok: true, name: 'app', slug: 'you/app', base: 'main', installed: { engine: 'e83a181', line: 'dev', managed: true }, running: null as string | null, missing: ['tools/dev/verify.sh'], uncommitted: true, notPushed: true }
-const update = { version: '0.6.0', ready: false, auto: false }
+const update = { version: '0.1.0', ready: false, auto: false }
 const live = { automation: 'a1', enabled: true, paused: false, lastTick: '2026-12-22 13:40 UTC' }
 
 export default defineCheck({
@@ -39,7 +39,7 @@ export default defineCheck({
     requests: {
       'repos.list': () => ({ repos: [{ name: 'app', path: repo.path }] }),
       'checks.get': () => ({ checks }),
-      'overview.get': () => ({ repo: { ...repo, running: '0.5.0', missing: [], uncommitted: false, notPushed: false }, lines: ['dev'], bots, live, jobs: [], update: { ...update, ready: true } }),
+      'overview.get': () => ({ repo: { ...repo, running: '0.0.9', missing: [], uncommitted: false, notPushed: false }, lines: ['dev'], bots, live, jobs: [], update: { ...update, ready: true } }),
       'file.get': () => ({ text: 'FACTORY_REPO="you/app"\n' })
     }
   }

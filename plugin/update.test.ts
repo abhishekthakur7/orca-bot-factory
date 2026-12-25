@@ -18,11 +18,11 @@ function liveRepo() {
   git(m.repo, 'remote', 'set-url', 'origin', bare)
   execFileSync('bash', [path.join(SRC, 'install.sh'), m.repo], { stdio: 'pipe' })
   const f = (p: string) => path.join(m.repo, 'factory', p)
-  // As 0.5.0 left it: no version line, no record; an old script and an old playbook.
+  // As an early release left it: no version line, no record; an old script and an old playbook.
   fs.writeFileSync(f('.factory-version'), 'engine abc\nline dev\n')
   fs.rmSync(f('.factory-files'))
   fs.writeFileSync(f('bin/nhip-watch.sh'), '#!/bin/sh\n# old\n')
-  // The playbook as release 0.4.0 shipped it, named by its commit: this copy has no version tags.
+  // A playbook as an early release shipped it (its hash is in lines-shipped.sha256), named by its commit: the repository has no version tags.
   fs.writeFileSync(f('PLAYBOOK.md'), git(SRC, 'show', '9f61619be6519b3115fc0aa280e7929a2bc2318d:lines/dev/PLAYBOOK.md') + '\n')
   fs.appendFileSync(f('stations.tsv'), '# my note\n')
   git(m.repo, 'add', '-A')
@@ -74,7 +74,7 @@ test('update.sh puts the new version on main, keeps edited files, replaces unedi
     const newer = m.update()
     assert.equal(newer.code, 1)
     assert.match(newer.out, /already runs 99\.0\.0/)
-    fs.writeFileSync(m.f('.factory-version'), 'engine abc\nline dev\nversion 0.5.9\n')
+    fs.writeFileSync(m.f('.factory-version'), 'engine abc\nline dev\nversion 0.0.9\n')
     git(m.repo, 'commit', '-qam', 'older')
     git(m.repo, 'push', '-q', 'origin', 'main')
     fs.appendFileSync(m.f('RUN.md'), 'local\n')

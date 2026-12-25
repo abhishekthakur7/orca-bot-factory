@@ -25,7 +25,7 @@ check "all: under" "1 within budget" "$(run "all=1M" checker)"
 check "all: over" "0 all 900000/800000 tokens" "$(run "all=800k" checker)"
 check "all: k M B suffixes" "0 all 900000/900000 tokens" "$(run "all=0.9M" checker)"
 check "all: 1.5B" "1 within budget" "$(run "all=1.5B" checker)"
-check "station rule without byStation: cannot be read" "2 unreadable: $FACTORY_BUDGET_FILE has no byStation (update Bot Metrics to 0.8.0 or newer)" "$(run "builder-*=1M" builder-opus)"
+check "station rule without byStation: cannot be read" "2 unreadable: $FACTORY_BUDGET_FILE has no byStation (update Bot Metrics)" "$(run "builder-*=1M" builder-opus)"
 check "all over still wins without byStation" "0 all 900000/1000 tokens" "$(run "all=1000 builder-*=1M" builder-opus)"
 summary "$fresh" 900000 '{"builder-opus":700000,"checker":5}'
 check "station over (glob)" "0 builder-* 700000/600000 tokens" "$(run "builder-*=600k" builder-opus)"

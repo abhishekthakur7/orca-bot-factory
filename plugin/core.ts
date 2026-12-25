@@ -60,7 +60,7 @@ export type RepoInfo = {
   base: string | null
   /** `managed` is false for a factory/ that install.sh did not write (the panel then never overwrites it). */
   installed: { engine: string; line: string; managed: boolean } | null
-  /** The factory version on origin/<base>, which is what runs: '' before 0.6.0, null when a managed factory/ is not there. */
+  /** The factory version on origin/<base>, which is what runs: '' for one installed before versions were recorded, null when a managed factory/ is not there. */
   running: string | null
   /** Files the dev line needs in the repo, missing ones listed. */
   missing: string[]

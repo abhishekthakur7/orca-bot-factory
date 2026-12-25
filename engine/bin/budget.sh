@@ -3,12 +3,12 @@
 #   budget.sh <section>   exit 0: over budget (prints "<rule> <spent>/<limit> tokens"); 1: within budget or no budget set;
 #                         2: the spend cannot be read (prints why); tick.sh then dispatches as before, the factory never stops on it.
 # The spend is not counted a second way: it is read from Bot Metrics' summary.json (FACTORY_BUDGET_FILE, written by the Bot Metrics
-# plugin after each scan, spec/bot-metrics-summary in ngoclinh93qt/orca-bot-metrics), which covers the last `days` (7) days.
+# plugin after each scan, spec/bot-metrics-summary in the orca-bot-metrics repository), which covers the last `days` (7) days.
 # FACTORY_BUDGET (config.sh): space-separated rules, "<name>=<tokens>", tokens as a number or with k, M or B (1.5B = 1500000000):
 #   all=<tokens>           every bot run counted in the file (.totals.tokens): one budget for the whole machine
 #   <section glob>=<tokens> this station's own spend (.byStation["<section>"]): the first glob that matches the section counts,
-#                          as in FACTORY_LEASE_TTL. Bot Metrics writes byStation from 0.8.0 (its #26), keyed as the run's prompt
-#                          names the station; with an older plugin a station rule reads as "cannot be read" (exit 2) and only all= works.
+#                          as in FACTORY_LEASE_TTL. Bot Metrics writes byStation, keyed as the run's prompt
+#                          names the station; a file without it (an out-of-date Bot Metrics) makes a station rule read as "cannot be read" (exit 2) and only all= works.
 # FACTORY_BUDGET_MAX_AGE_H (default 24): an older file is not trusted (the plugin writes it only while its panel is open).
 # Tests: BUDGET_NOW=<epoch>; test: factory/tests/budget-test.sh
 set -uo pipefail
@@ -51,7 +51,7 @@ if [ -n "$all" ]; then
 	[ "$tot" -lt "$all" ] || { echo "all $tot/$all tokens"; exit 0; }
 fi
 if [ -n "$mine" ]; then
-	[ "$by" = yes ] || { echo "unreadable: $file has no byStation (update Bot Metrics to 0.8.0 or newer)"; exit 2; }
+	[ "$by" = yes ] || { echo "unreadable: $file has no byStation (update Bot Metrics)"; exit 2; }
 	spent="$(jq -r --arg s "$sec" '.byStation[$s] // 0 | floor' "$file" 2>/dev/null)"
 	case "$spent" in '' | *[!0-9]*) echo "unreadable: byStation.$sec is not a number"; exit 2 ;; esac
 	[ "$spent" -lt "$mine" ] || { echo "$rule $spent/$mine tokens"; exit 0; }
