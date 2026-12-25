@@ -16,7 +16,14 @@ export -f gh
 export AUTH_TIMEOUT_CMD= # so the fake gh (a shell function) runs, not wrapped by timeout
 # The access check's `git ls-remote origin` runs in the main checkout: a local one named like the real one (prompts say "app"), origin local.
 git init -q "$T/app" && git -C "$T/app" remote add origin "$T/repo"
-mkdir -p "$T/repo/.git/factory" && printf 'FACTORY_MAIN_CHECKOUT="%s"\n' "$T/app" >"$T/repo/.git/factory/project.env"
+# The schedule runs in this machine's own time zone, whatever it is: the test names no zone. That is TZ when it is set, else
+# the zone /etc/localtime points to, and UTC when neither names a zone python knows. It is exported and written to
+# project.env (FACTORY_TZ), so `date`, the cron reader and the times this test expects all use the same one.
+zone="${TZ:-}"; zone="${zone#:}"
+[ -n "$zone" ] || zone="$(readlink /etc/localtime 2>/dev/null | sed -n 's|^.*/zoneinfo/||p')"
+python3 -I -c 'import sys, zoneinfo; zoneinfo.ZoneInfo(sys.argv[1])' "$zone" 2>/dev/null || zone=UTC
+export TZ="$zone"
+mkdir -p "$T/repo/.git/factory" && printf 'FACTORY_MAIN_CHECKOUT="%s"\nFACTORY_TZ="%s"\n' "$T/app" "$zone" >"$T/repo/.git/factory/project.env"
 # Fake limits: FAKE_FABLE=1 / FAKE_CODEX=1 / FAKE_CLAUDE=1 (the account's 5-hour/weekly limit) mean out of limit.
 printf '#!/bin/sh\n[ "${FAKE_FABLE:-}" = 1 ] || [ "${FAKE_CLAUDE:-}" = 1 ]\n' >"$bin/fable-limited.sh"
 printf '#!/bin/sh\n[ "${FAKE_CODEX:-}" = 1 ]\n' >"$bin/codex-limited.sh"
@@ -47,7 +54,7 @@ chmod +x "$bin"/*.sh "$T/orca" "$T/slot"
 export ORCA="$T/orca" SLOT="$T/slot" FACTORY_STATIONS="$T/stations.tsv"
 fails=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: expected '$2', got '$3'"; fails=$((fails + 1)); fi; }
-at() { TZ=Asia/Ho_Chi_Minh date -j -f '%Y-%m-%d %H:%M:%S' "$1:00" +%s; }
+at() { TZ="$zone" date -j -f '%Y-%m-%d %H:%M:%S' "$1:00" +%s; } # "<date> <hour:minute>" in the machine's zone → epoch
 table() { printf '#key\tbot\tname\tchain\teffort\tcron\tgrace\tprecheck\tsection\ttask\n' >"$FACTORY_STATIONS"; printf '%s\n' "$@" | tr '|' '\t' >>"$FACTORY_STATIONS"; }
 reset() { rm -rf "$N" "$T/orca.log" "$T/idn" "$T/slots" "$T/slot.calls" "$T/list.json" "$T/runs.json"; mkdir -p "$N"; : >"$runs"; }
 tick() { TICK_NOW="$(at "$1")" "$bin/tick.sh" >/dev/null 2>&1; }

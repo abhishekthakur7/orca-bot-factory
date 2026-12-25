@@ -22,7 +22,8 @@ function liveRepo() {
   fs.writeFileSync(f('.factory-version'), 'engine abc\nline dev\n')
   fs.rmSync(f('.factory-files'))
   fs.writeFileSync(f('bin/nhip-watch.sh'), '#!/bin/sh\n# old\n')
-  fs.writeFileSync(f('PLAYBOOK.md'), git(SRC, 'show', 'v0.4.0:lines/dev/PLAYBOOK.md') + '\n')
+  // The playbook as release 0.4.0 shipped it, named by its commit: this copy has no version tags.
+  fs.writeFileSync(f('PLAYBOOK.md'), git(SRC, 'show', '9f61619be6519b3115fc0aa280e7929a2bc2318d:lines/dev/PLAYBOOK.md') + '\n')
   fs.appendFileSync(f('stations.tsv'), '# my note\n')
   git(m.repo, 'add', '-A')
   git(m.repo, 'commit', '-q', '-m', 'factory')
